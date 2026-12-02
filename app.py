@@ -5405,13 +5405,17 @@ def sort_nfl_game_cards(games, now=None):
         return games
     now = pd.to_datetime(now, utc=True) if now is not None else pd.Timestamp.now(tz="UTC")
     ordered = games.copy()
-    ordered["Sort Date"] = pd.to_datetime(ordered["Sort Date"], utc=True, errors="coerce")
+    ordered["Sort Date"] = pd.to_datetime(ordered["Sort Date"], utc=True, errors="coerce", format="mixed")
 
     def priority(row):
-        status = str(row.get("Status") or "").strip().lower()
+        status = str(row.get("Status", "")).strip().lower()
         if any(term in status for term in ("final", "game over", "completed", "cancel", "postpon")):
             return 2
-        if any(term in status for term in ("in progress", "in_progress", "halftime", "half time", "delayed", "suspended", "live")):
+        if any(term in status for term in (
+            "in progress", "in_progress", "halftime", "half time", "delayed", "suspended", "live",
+            "end of period", "end of half", "end of quarter", "1st half", "2nd half", "overtime",
+            "1st quarter", "2nd quarter", "3rd quarter", "4th quarter",
+        )):
             return 1
         # A lagging Scheduled status must not keep past-kickoff games on top.
         kickoff = row["Sort Date"]

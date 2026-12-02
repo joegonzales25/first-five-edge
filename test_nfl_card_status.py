@@ -20,6 +20,41 @@ sort_cards = namespace["sort_nfl_game_cards"]
 
 
 class NflCardStatusTests(unittest.TestCase):
+    def test_cbb_current_sorts_after_filters_before_rendering(self):
+        render = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                      and node.name == "render_cbb_current")
+        calls = {name: [node.lineno for node in ast.walk(render)
+                        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == name]
+                 for name in ("sort_nfl_game_cards", "filter_cfb_team_scope", "render_wnba_card")}
+        self.assertLess(max(calls["filter_cfb_team_scope"]), min(calls["sort_nfl_game_cards"]))
+        self.assertLess(max(calls["sort_nfl_game_cards"]), min(calls["render_wnba_card"]))
+
+    def test_cbb_mixed_tipoff_formats_keep_chronological_order(self):
+        games = pd.DataFrame([
+            {"Game": "Late", "Status": "Scheduled", "Sort Date": "2026-12-02T03:00:00Z"},
+            {"Game": "Early", "Status": "Scheduled", "Sort Date": "2026-12-01T23:00Z"},
+            {"Game": "Middle", "Status": "Scheduled", "Sort Date": "2026-12-02T00:00:00+00:00"},
+            {"Game": "Stale", "Status": "Scheduled", "Sort Date": "2026-12-01T19:00Z"},
+            {"Game": "Finished", "Status": "Final/OT", "Sort Date": "2026-12-01T18:00:00Z"},
+        ])
+        ordered = sort_cards(games, now="2026-12-01T22:00Z")
+        self.assertEqual(ordered.Game.tolist(), ["Early", "Middle", "Late", "Stale", "Finished"])
+        self.assertTrue(ordered["Sort Date"].notna().all())
+
+    def test_cbb_live_period_labels_move_below_upcoming_even_without_tipoff(self):
+        games = pd.DataFrame([
+            {"Game": "Period", "Status": "End of Period", "Sort Date": None},
+            {"Game": "Second half", "Status": "2nd Half", "Sort Date": None},
+            {"Game": "Overtime", "Status": "Overtime", "Sort Date": None},
+            {"Game": "Upcoming", "Status": "Scheduled", "Sort Date": "2026-12-02T00:00Z"},
+            {"Game": "Finished", "Status": "Final", "Sort Date": None},
+        ])
+        ordered = sort_cards(games, now="2026-12-01T22:00Z")
+        self.assertEqual(ordered.Game.iloc[0], "Upcoming")
+        self.assertEqual(ordered.Game.iloc[-1], "Finished")
+        self.assertEqual(ordered["Status Sort"].tolist(), [0, 1, 1, 1, 2])
+
     def test_nba_current_uses_shared_sort_before_rendering(self):
         render = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                       and node.name == "render_nba_current")
