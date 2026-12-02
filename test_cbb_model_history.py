@@ -78,7 +78,8 @@ class CbbHistoryTests(unittest.TestCase):
                    "League Total Baseline": 150, "Predicted Winner": "Home",
                    "Side Edge": "Home Edge", "Scoring Edge": "High Scoring Environment"}
             with patch("cbb_model_history.connect", return_value=connection), \
-                    patch("cbb_model_history.reconcile_market_results"):
+                    patch("cbb_model_history.reconcile_market_results"), \
+                    patch("cbb_model_history.fetch_completed_scores", return_value=None):
                 record_cbb_history(pd.DataFrame([row]), "2026-11-24", "m", "v")
                 changed = {**row, "Status": "Final", "Home Score": 82, "Away Score": 70,
                            "Model Margin": -20, "Projected Total": 200,

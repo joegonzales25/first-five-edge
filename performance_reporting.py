@@ -188,6 +188,20 @@ def cbb_report_details(rows, signal="All", confidence="All"):
                 "Margin Error": row.get("margin_error") if side and str(row.get("status")).lower() == "final" else None,
                 "Total Error": row.get("total_error") if not side and str(row.get("status")).lower() == "final" else None,
             })
+        if (signal in {"All", "Side"} and row.get("challenger_status") == "Tracked"
+                and row.get("challenger_side_edge") not in {None, "", "Pass"}
+                and (confidence == "All" or row.get("challenger_confidence") == confidence)):
+            details.append({
+                "Slate": row.get("slate_date"), "Signal": "Side", "Model Track": "Challenger",
+                "Game": row.get("game"), "Pick": row.get("challenger_predicted_winner"),
+                "Confidence": row.get("challenger_confidence"),
+                "Side Confidence": row.get("challenger_confidence"), "Score": None,
+                "Result": row.get("challenger_side_result") or "Pending", "Status": row.get("status"),
+                "Model": row.get("challenger_model_version"), "Baseline Version": row.get("model_version"),
+                "Market Version": row.get("market_version"), "Evaluation Basis": "Outright winner",
+                "Margin Error": row.get("challenger_margin_error") if str(row.get("status")).lower() == "final" else None,
+                "Total Error": None,
+            })
     return pd.DataFrame(details)
 
 

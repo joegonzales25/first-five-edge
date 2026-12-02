@@ -3,6 +3,7 @@ import numbers
 import os
 import sqlite3
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import pandas as pd
 
 from cbb_agent import scoring_result_for_game, side_result_for_game
 from history_backend_config import resolve_history_backend
-from market_forward import init_market_db, persist_market_row, reconcile_market_results
+from market_forward import fetch_completed_scores, init_market_db, persist_market_row, reconcile_market_results
 
 
 DB_PATH = Path(
@@ -144,6 +145,15 @@ def init_db(connection):
         connection.execute(
             "ALTER TABLE cbb_model_history ADD COLUMN snapshot_status TEXT"
         )
+    for name, kind in {
+        "challenger_model_version": "TEXT", "challenger_status": "TEXT",
+        "challenger_model_margin": "REAL", "challenger_confidence": "TEXT",
+        "challenger_predicted_winner": "TEXT", "challenger_side_edge": "TEXT",
+        "challenger_calculation": "TEXT", "challenger_created_at": "TEXT",
+        "challenger_side_result": "TEXT", "challenger_margin_error": "REAL",
+    }.items():
+        if name not in columns:
+            connection.execute(f"ALTER TABLE cbb_model_history ADD COLUMN {name} {kind}")
     connection.commit()
 
 
@@ -241,6 +251,20 @@ def prediction_values(row, slate_date, market_version, model_version, now):
         "updated_at": now,
         "locked_at": None,
         "snapshot_status": "Pregame",
+        **challenger_values(row, now),
+    }
+
+
+def challenger_values(row, now):
+    return {
+        "challenger_model_version": row.get("Challenger Model Version"),
+        "challenger_status": row.get("Challenger Status"),
+        "challenger_model_margin": safe_float(row.get("Challenger Model Margin")),
+        "challenger_confidence": row.get("Challenger Confidence"),
+        "challenger_predicted_winner": row.get("Challenger Predicted Winner"),
+        "challenger_side_edge": row.get("Challenger Side Edge"),
+        "challenger_calculation": row.get("Challenger Calculation"),
+        "challenger_created_at": now if row.get("Challenger Model Version") else None,
     }
 
 
@@ -381,6 +405,57 @@ def update_result(connection, game_id, market_version, model_version, values):
     )
 
 
+def update_challenger_result(connection, prediction, row, now):
+    if prediction.get("challenger_status") != "Tracked":
+        return
+    forecast = {**prediction,
+                "model_margin": prediction.get("challenger_model_margin"),
+                "side_edge": prediction.get("challenger_side_edge"),
+                "predicted_winner": prediction.get("challenger_predicted_winner")}
+    result = result_values(row, now, prediction=forecast)
+    connection.execute("""UPDATE cbb_model_history SET challenger_side_result=?,
+        challenger_margin_error=? WHERE id=?""", db_values((result["side_result"], result["margin_error"], prediction["id"])))
+
+
+def reconcile_cbb_results(connection, now):
+    """Repair grades from frozen forecasts; fill missing finals independently of slate."""
+    rows = fetch_rows(connection, "SELECT * FROM cbb_model_history")
+    finals = fetch_rows(connection, """SELECT game_id, home_score, away_score
+        FROM market_forward_snapshots WHERE sport='CBB' AND status='Final'
+        AND home_score IS NOT NULL AND away_score IS NOT NULL""")
+    scores = {r["game_id"]: {"home": r["home_score"], "away": r["away_score"]} for r in finals}
+    today = pd.to_datetime(now, utc=True).tz_convert("America/New_York").date().isoformat()
+    missing = sorted({r["game_id"] for r in rows
+                      if (r.get("status") != "Final" or r.get("home_score") is None or r.get("away_score") is None)
+                      and (r["slate_date"] < today or r.get("snapshot_status") == "Locked")
+                      and r["game_id"] not in scores})
+    def fetch(event_id):
+        return event_id, fetch_completed_scores("CBB", event_id)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for event_id, result in pool.map(fetch, missing):
+            if result:
+                scores[event_id] = result
+    counts = {"finals_reconciled": 0, "grades_repaired": 0, "unresolved": 0}
+    for prediction in rows:
+        result = scores.get(prediction["game_id"])
+        if prediction.get("status") == "Final" and prediction.get("home_score") is not None and prediction.get("away_score") is not None:
+            result = {"home": prediction["home_score"], "away": prediction["away_score"]}
+        if not result:
+            if prediction["slate_date"] < today and (prediction.get("status") != "Final"
+                    or prediction.get("home_score") is None or prediction.get("away_score") is None):
+                counts["unresolved"] += 1
+            continue
+        observed = {"Status": "Final", "Home Score": result["home"], "Away Score": result["away"]}
+        values = result_values(observed, now, prediction=prediction)
+        changed = any(prediction.get(key) != values[key] for key in
+                      ["status", "side_result", "scoring_result", "margin_error", "total_error"])
+        if changed:
+            update_result(connection, prediction["game_id"], prediction["market_version"], prediction["model_version"], values)
+            counts["finals_reconciled" if prediction.get("status") != "Final" else "grades_repaired"] += 1
+        update_challenger_result(connection, prediction, observed, now)
+    return counts
+
+
 def record_cbb_history(
     slate,
     slate_date,
@@ -416,20 +491,25 @@ def record_cbb_history(
                 model_version,
             )
 
+            kickoff = pd.to_datetime(row.get("Sort Date"), utc=True, errors="coerce")
+            challenger_open = is_snapshot_eligible(row) and pd.notna(kickoff) and pd.to_datetime(now, utc=True) < kickoff
+            # New challengers may start on an existing pregame baseline, never a live game.
+            if existing and not existing.get("challenger_model_version") and existing.get("snapshot_status") == "Pregame" and challenger_open:
+                values = challenger_values(row, now)
+                connection.execute(f"UPDATE cbb_model_history SET {', '.join(name + '=?' for name in values)} WHERE id=?",
+                                   db_values((*values.values(), existing["id"])))
+                existing = existing_snapshot(connection, game_id, market_version, model_version)
+
             paired_prediction = existing or (prediction_values(row, slate_date, market_version, model_version, now)
                                              if is_snapshot_eligible(row) else None)
+            if paired_prediction and existing is None and not challenger_open:
+                paired_prediction = {**paired_prediction, **{key: None for key in challenger_values({}, now)}}
             persist_market_row(connection, "CBB", row, paired_prediction, model_version, market_version, now)
 
             if existing is None and is_snapshot_eligible(row):
                 insert_prediction(
                     connection,
-                    prediction_values(
-                        row,
-                        slate_date,
-                        market_version,
-                        model_version,
-                        now,
-                    ),
+                    paired_prediction,
                 )
                 counts["inserted"] += 1
                 continue
@@ -446,8 +526,10 @@ def record_cbb_history(
                 result_values(row, now, prediction=existing),
             )
             counts["updated"] += 1
+            update_challenger_result(connection, existing, row, now)
 
         reconcile_market_results(connection, "CBB", now)
+        counts.update(reconcile_cbb_results(connection, now))
         connection.commit()
 
     return counts

@@ -4954,6 +4954,21 @@ def render_wnba_card(row, historical=False):
                 st.markdown(f"- {factor}")
 
         if sport == "CBB":
+            st.markdown("### Challenger Track")
+            saved_challenger = row.get("Stored Challenger", {})
+            if saved_challenger.get("challenger_created_at"):
+                challenger_rows = [
+                    ("Status", saved_challenger.get("challenger_status")),
+                    ("Model Version", saved_challenger.get("challenger_model_version")),
+                    ("Side Edge", saved_challenger.get("challenger_side_edge")),
+                    ("Winner Confidence", saved_challenger.get("challenger_confidence")),
+                    ("Home Margin (points)", saved_challenger.get("challenger_model_margin")),
+                    ("Result", saved_challenger.get("challenger_side_result") or "Pending"),
+                ]
+                st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
+                    f"| {label} | {str(value).replace('|', '/')} |" for label, value in challenger_rows))
+            else:
+                st.caption("Awaiting a stored pregame challenger prediction.")
             st.markdown("### Last 5 Game Results")
             for side in ("Away", "Home"):
                 if not row.get(f"{side} Last 5 Results"):
@@ -5790,11 +5805,12 @@ def render_market_performance(sport):
     except Exception:
         st.error("Stored market comparisons temporarily unavailable.")
         return
-    controls = st.columns(3 if sport == "NFL" else 2)
-    track = controls[0].selectbox("Model Track", ["Both", "Baseline", "Challenger"], key=f"{prefix}_market_track") if sport == "NFL" else "Baseline"
-    market = controls[1 if sport == "NFL" else 0].selectbox("Market", ["All", "Spread", "Total"], key=f"{prefix}_market_type")
+    tracks_available = sport in {"NFL", "CBB"}
+    controls = st.columns(3 if tracks_available else 2)
+    track = controls[0].selectbox("Model Track", ["Both", "Baseline", "Challenger"], key=f"{prefix}_market_track") if tracks_available else "Baseline"
+    market = controls[1 if tracks_available else 0].selectbox("Market", ["All", "Spread", "Total"], key=f"{prefix}_market_type")
     today = datetime.now(ZoneInfo(FALLBACK_TIMEZONE)).date()
-    window_filter = controls[2 if sport == "NFL" else 1].selectbox(
+    window_filter = controls[2 if tracks_available else 1].selectbox(
         "Day(s)", ["Today", "Yesterday", "Last 7", "Last 30", "All", "Custom"],
         index=3, key=f"{prefix}_market_days",
     )
@@ -5839,7 +5855,7 @@ def render_market_performance(sport):
                 and (version is None or r.get("model_version") == version)]
     st.caption(f"Snapshot as of: {format_snapshot_time(max(c for c in captures if c))}" if any(captures) else "Snapshot as of: N/A")
     st.caption("One unit risk per priced comparison | Returns exclude missing odds | Pushes excluded from win rate | Projection differences are not calibrated probabilities")
-    if sport == "NFL" and track in {"Both", "Challenger"}:
+    if tracks_available and track in {"Both", "Challenger"}:
         st.caption("Challenger totals: not independently modeled; no total comparisons tracked.")
     if selected.empty:
         st.info("No locked market comparisons match the selected filters.")
@@ -5853,7 +5869,7 @@ def render_market_performance(sport):
             st.dataframe(difference_summary(selected), hide_index=True, width="stretch")
     # Match both tracks before track/result/difference filters can bias pairing.
     paired = pd.DataFrame()
-    if sport == "NFL" and market in {"All", "Spread"}:
+    if tracks_available and market in {"All", "Spread"}:
         with st.expander("Baseline vs Challenger - Matched Spreads", expanded=False):
             st.caption(f"{window_filter}: {range_label} | Release: {release} | All results and differences | Identical book, line, capture time and rule; settled on both tracks")
             paired = paired_market_summary(scoped)
@@ -7809,6 +7825,10 @@ def render_cbb_current():
         MARKET_RELEASES["CBB"],
         selected_date,
     )
+    if not slate.empty:
+        by_game = {str(item.get("game_id")): item for item in cbb_history_rows}
+        slate = slate.copy()
+        slate["Stored Challenger"] = [by_game.get(str(game_id), {}) for game_id in slate["Game ID"]]
 
     render_cbb_view_pills(selected_view)
     selected_tiers = render_secondary_filter_pills("CBB")
@@ -7974,8 +7994,12 @@ def render_cbb_model_performance():
         if pd.isna(day) or (start and day.date() < start) or (end and day.date() > end):
             continue
         filtered_rows.append(row)
-    detail_df = cbb_report_details(filtered_rows, market_filter, confidence_filter)
-    st.caption(f"{len(detail_df)} decisions | {window_filter} | {model_label} | {market_filter}")
+    all_track_details = cbb_report_details(filtered_rows, market_filter, confidence_filter)
+    detail_df = all_track_details
+    track_filter = st.selectbox("Model Track", ["Both", "Baseline", "Challenger"], key="cbb_model_track")
+    if not detail_df.empty and track_filter != "Both":
+        detail_df = detail_df.loc[detail_df["Model Track"] == track_filter]
+    st.caption(f"{len(detail_df)} decisions | {window_filter} | {model_label} | {market_filter} | {track_filter}")
     st.caption(format_snapshot_caption(filtered_rows))
     st.caption("Outright winner / internal scoring baseline | No sportsbook spreads or totals | Side Confidence applies to Side only")
     if detail_df.empty:
@@ -7986,6 +8010,8 @@ def render_cbb_model_performance():
             st.dataframe(model_result_summary(detail_df), hide_index=True, width="stretch")
         with st.expander("Detailed Results", expanded=False):
             st.dataframe(detail_df, hide_index=True, width="stretch")
+    with st.expander("Baseline vs Challenger - Matched Model Results", expanded=False):
+        st.dataframe(paired_model_summary(all_track_details), hide_index=True, width="stretch")
     with st.expander("CBB Performance Splits", expanded=False):
         st.caption(f"All dates | Current baseline {model_version} | Market {market_version}")
         tables = load_cbb_performance_tables(
@@ -8015,6 +8041,7 @@ def render_cbb_model_performance():
         if not detail_df.empty:
             exported = detail_df.assign(**{"Report Window": window_filter, "Signal Filter": market_filter,
                                            "Side Confidence Filter": confidence_filter, "Model Filter": selected_model_filter,
+                                           "Track Filter": track_filter,
                                            "Report Start": start.isoformat() if start else "All",
                                            "Report End": end.isoformat() if end else "All"})
             st.download_button("Download Filtered Model CSV", exported.to_csv(index=False),
@@ -8131,7 +8158,7 @@ def render_sport_market_comparison(row, sport):
         st.markdown("### Model vs Market")
         st.caption("No pregame market quote captured.")
     for item in sorted(matches, key=lambda item: item.get("track", "")):
-        title = "Model vs Market" if sport != "NFL" else f"Model vs Market: {item['track']}"
+        title = "Model vs Market" if sport not in {"NFL", "CBB"} else f"Model vs Market: {item['track']}"
         render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading=title)
 
 

@@ -41,7 +41,7 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
                and stored.get("snapshot_status") == "Pregame")
     context = valid_context(row.get("Market Context"), kickoff, now) if is_open else {}
     tracks = [("Baseline", model_version, number(stored.get("model_margin")), number(stored.get("projected_total")))]
-    if sport == "NFL" and stored.get("challenger_status") == "Tracked":
+    if sport in {"NFL", "CBB"} and stored.get("challenger_status") == "Tracked":
         # Current automated challenger inputs do not independently model totals.
         tracks.append(("Challenger", stored.get("challenger_model_version") or "unknown", number(stored.get("challenger_model_margin")), None))
     # Always settle existing tracks, including a challenger unavailable later.
@@ -57,8 +57,13 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
     for track, track_version, margin, total in tracks:
         key = (sport, str(row["Game ID"]), model_version, market_version, track, track_version)
         if context and (margin is not None or total is not None):
+            prediction_as_of = context.get("prediction_as_of") or str(now)
+            if sport in {"NBA", "CBB"}:
+                prediction_as_of = stored.get("created_at")
+            if sport == "CBB" and track == "Challenger":
+                prediction_as_of = stored.get("challenger_created_at") or prediction_as_of
             paired = {**context, "model_margin": margin, "projected_total": total,
-                      "prediction_as_of": stored.get("created_at") if sport in {"NBA", "CBB"} else context.get("prediction_as_of") or str(now),
+                      "prediction_as_of": prediction_as_of,
                       "track": track, "track_version": track_version}
             raw = json.dumps(paired, allow_nan=False)
             # A locked comparison cannot reopen even if the upstream status regresses.
@@ -105,6 +110,27 @@ def load_market_snapshots(sport, model_version, market_version):
         connection.close()
 
 
+def fetch_completed_scores(sport, event_id):
+    """Fetch verified final scores only; never import retrospective market prices."""
+    try:
+        response = requests.get(f"https://site.api.espn.com/apis/site/v2/sports/{SPORT_PATHS[sport]}/summary",
+                                params={"event": event_id}, timeout=15)
+        response.raise_for_status()
+        header = response.json().get("header") or {}
+        contest = (header.get("competitions") or [{}])[0]
+        if str(header.get("id")) != str(event_id) or not ((contest.get("status") or {}).get("type") or {}).get("completed"):
+            return None
+        scores = {}
+        for competitor in contest.get("competitors") or []:
+            raw = competitor.get("score")
+            score = number(raw.get("value") if isinstance(raw, dict) else raw)
+            if score is not None and score >= 0 and score.is_integer():
+                scores[competitor.get("homeAway")] = score
+        return scores if "home" in scores and "away" in scores else None
+    except (requests.RequestException, ValueError, TypeError):
+        return None
+
+
 def reconcile_market_results(connection, sport, now):
     now = pd.to_datetime(now, utc=True)
     cursor = connection.execute("""SELECT id, scheduled_kickoff, market_context FROM market_forward_snapshots
@@ -122,23 +148,7 @@ def reconcile_market_results(connection, sport, now):
             pending.setdefault(str(event_id), []).append(item["id"])
 
     def fetch(event_id):
-        try:
-            response = requests.get(f"https://site.api.espn.com/apis/site/v2/sports/{SPORT_PATHS[sport]}/summary",
-                                    params={"event": event_id}, timeout=15)
-            response.raise_for_status()
-            header = response.json().get("header") or {}
-            contest = (header.get("competitions") or [{}])[0]
-            if str(header.get("id")) != event_id or not ((contest.get("status") or {}).get("type") or {}).get("completed"):
-                return event_id, None
-            scores = {}
-            for competitor in contest.get("competitors") or []:
-                raw = competitor.get("score")
-                score = number(raw.get("value") if isinstance(raw, dict) else raw)
-                if score is not None and score >= 0 and score.is_integer():
-                    scores[competitor.get("homeAway")] = score
-            return event_id, scores if "home" in scores and "away" in scores else None
-        except (requests.RequestException, ValueError, TypeError):
-            return event_id, None
+        return event_id, fetch_completed_scores(sport, event_id)
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         for event_id, scores in pool.map(fetch, pending):
@@ -153,8 +163,13 @@ def reconcile_sport_markets(sport):
     module = importlib.import_module(MODULES[sport])
     connection = module.connect()
     try:
+        if sport == "CBB":
+            module.init_db(connection)
         init_market_db(connection)
         reconcile_market_results(connection, sport, datetime.now(timezone.utc))
+        if sport == "CBB":
+            counts = module.reconcile_cbb_results(connection, datetime.now(timezone.utc).isoformat())
+            print(f"CBB result reconciliation: {counts}")
         connection.commit()
     finally:
         connection.close()

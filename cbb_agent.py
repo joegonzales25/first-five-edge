@@ -16,6 +16,7 @@ from basketball_model import (
     update_team,
 )
 from cbb_data import load_cbb_current_season
+from cbb_challenger import attach_challenger
 from nba_agent import key_factors_summary, split_notes
 
 
@@ -330,6 +331,7 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
     slate = pd.DataFrame(rows)
     if not slate.empty:
         slate = slate.sort_values(["Sort Date", "Game"])
+        slate = attach_challenger(slate, games, target_date)
     return slate, {"season": season or target_date.year, "slate_date": target_date}
 
 

@@ -20,6 +20,21 @@ def prediction(**changes):
 
 
 class CbbPerformanceReportingTests(unittest.TestCase):
+    def test_challenger_is_separate_side_only_and_uses_its_own_confidence_and_version(self):
+        row = prediction(challenger_status="Tracked", challenger_side_edge="A Edge",
+                         challenger_predicted_winner="A", challenger_confidence="B",
+                         challenger_model_version="adjusted", challenger_side_result="Missed",
+                         challenger_margin_error=8)
+        details = cbb_report_details([row])
+        self.assertEqual(len(details), 3)
+        challenger = details[details["Model Track"].eq("Challenger")].iloc[0]
+        self.assertEqual(challenger["Model"], "adjusted")
+        self.assertEqual(challenger["Baseline Version"], "1")
+        self.assertEqual(challenger["Result"], "Missed")
+        self.assertEqual(challenger["Margin Error"], 8)
+        self.assertEqual(len(cbb_report_details([row], signal="Side", confidence="B")), 1)
+        self.assertEqual(len(cbb_report_details([row], signal="Scoring")), 1)
+
     def test_side_confidence_does_not_filter_scoring_or_fabricate_segments(self):
         details = cbb_report_details([prediction()], confidence="A")
         self.assertEqual(details.Signal.tolist(), ["Scoring"])
@@ -81,17 +96,18 @@ load_sport_market_history=lambda *args:[]
         self.assertEqual(len(app.date_input), 1)
         self.assertEqual(app.expander[-1].label, "Exports")
 
-    def test_market_view_has_no_challenger_or_halftime_controls(self):
+    def test_market_view_has_challenger_track_and_no_halftime_controls(self):
         app = self.app()
         app.segmented_control[0].set_value("Model vs Market").run()
         self.assertEqual(len(app.exception), 0)
-        self.assertNotIn("Model Track", [s.label for s in app.selectbox])
-        self.assertEqual(app.selectbox[1].value, "Last 30")
-        self.assertNotIn("Challenger", " ".join(e.label for e in app.expander))
+        self.assertIn("Model Track", [s.label for s in app.selectbox])
+        self.assertEqual(app.selectbox[2].value, "Last 30")
+        self.assertIn("Baseline vs Challenger - Matched Spreads", [e.label for e in app.expander])
+        self.assertNotIn("First Half", app.selectbox[1].options)
         self.assertEqual(app.expander[-1].label, "Exports")
-        app.selectbox[1].select("All").run()
+        app.selectbox[2].select("All").run()
         self.assertEqual(len(app.exception), 0)
-        app.selectbox[1].select("Custom").run()
+        app.selectbox[2].select("Custom").run()
         self.assertEqual(len(app.exception), 0)
         self.assertEqual(len(app.date_input), 1)
 
