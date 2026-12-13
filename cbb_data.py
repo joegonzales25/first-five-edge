@@ -1,5 +1,9 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from functools import lru_cache
+import time
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -66,20 +70,33 @@ def fetch_cbb_dates_param(dates_param: str, limit: int) -> dict:
     return payload
 
 
-def fetch_cbb_scoreboard(start_date: date, end_date: date, limit: int = 1000) -> dict:
+def history_cache_epoch():
+    return int(time.time() // 21600), datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=2)
+
+
+@lru_cache(maxsize=256)
+def cached_cbb_day(dates_param, limit, epoch):
+    return fetch_cbb_dates_param(dates_param, limit)
+
+
+def fetch_cbb_scoreboard(start_date: date, end_date: date, limit: int = 1000, cache_history=False) -> dict:
     if end_date < start_date:
         raise ValueError("CBB scoreboard end date must not precede start date")
 
+    epoch, cache_before = history_cache_epoch()
+
+    def fetch_day(day):
+        if cache_history and day < cache_before:
+            return deepcopy(cached_cbb_day(f"{day:%Y%m%d}", limit, epoch))
+        return fetch_cbb_dates_param(f"{day:%Y%m%d}", limit)
+
     if start_date == end_date:
-        return fetch_cbb_dates_param(f"{start_date:%Y%m%d}", limit)
+        return fetch_day(start_date)
 
     # Calendar-year responses truncate Division I history; ranges are rejected.
     # Fetch bounded daily scoreboards instead of silently using partial history.
     days = [start_date + timedelta(days=offset)
             for offset in range((end_date - start_date).days + 1)]
-
-    def fetch_day(day):
-        return fetch_cbb_dates_param(f"{day:%Y%m%d}", limit)
 
     events_by_id = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -217,17 +234,18 @@ def load_cbb_current_season(
     season: int | None = None,
     today: date | None = None,
     days_ahead: int = 14,
+    cache_history: bool = False,
 ) -> pd.DataFrame:
     today = today or date.today()
     start_date = date(int(season) - 1, 11, 1) if season else cbb_season_start(today)
     end_date = today + timedelta(days=days_ahead)
 
     if days_ahead == 0:
-        target_data = fetch_cbb_scoreboard(today, today)
+        target_data = fetch_cbb_scoreboard(today, today, cache_history=cache_history)
         if not target_data.get("events"):
             return pd.DataFrame()
 
-    data = fetch_cbb_scoreboard(start_date, end_date)
+    data = fetch_cbb_scoreboard(start_date, end_date, cache_history=cache_history)
     events = filter_cbb_events_by_date(
         data.get("events", []),
         start_date,

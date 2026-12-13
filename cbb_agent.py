@@ -146,13 +146,14 @@ def cbb_side_reasons(
     return reasons
 
 
-def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None):
+def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, cache_history=False):
     config = CBB_CONFIG
     target_date = slate_date or today or pd.Timestamp.today().date()
     games = load_cbb_current_season(
         season=season,
         today=target_date,
         days_ahead=days_ahead,
+        cache_history=cache_history,
     )
     if games.empty:
         return pd.DataFrame(), {"empty_reason": "no_games"}

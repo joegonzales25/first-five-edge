@@ -66,10 +66,11 @@ from nhl_model_history import (
     load_nhl_performance_summary,
 )
 from cbb_model_history import (
-    load_cbb_history,
-    load_cbb_performance_tables,
-    load_cbb_performance_summary,
+    load_cbb_history as read_cbb_history,
+    load_cbb_performance_tables as read_cbb_performance_tables,
+    load_cbb_performance_summary as read_cbb_performance_summary,
 )
+from cbb_performance import cbb_load_stage
 from cbb_data import load_cbb_team_filter_metadata
 from cbb_game_history import attach_cbb_game_history, fetch_cbb_team_schedule
 from cfb_model_history import (
@@ -2923,6 +2924,7 @@ def safe_load_cbb_slate_history_rows(model_version, market_version, slate_date):
         rows = load_cbb_history(
             model_version=model_version,
             market_version=market_version,
+            slate_date=str(slate_date),
         )
     except Exception:
         return []
@@ -7789,7 +7791,23 @@ def load_cbb_filter_metadata(slate_date):
     return load_cbb_team_filter_metadata(slate_date)
 
 
-@st.cache_data(ttl=900)
+@st.cache_data(ttl=120, max_entries=64)
+def load_cbb_history(model_version=None, market_version=None, slate_date=None):
+    with cbb_load_stage("history_query"):
+        return read_cbb_history(model_version=model_version, market_version=market_version, slate_date=slate_date)
+
+
+@st.cache_data(ttl=120, max_entries=16)
+def load_cbb_performance_summary(model_version=None, market_version=None):
+    return read_cbb_performance_summary(rows=load_cbb_history(model_version, market_version))
+
+
+@st.cache_data(ttl=120, max_entries=16)
+def load_cbb_performance_tables(model_version=None, market_version=None):
+    return read_cbb_performance_tables(rows=load_cbb_history(model_version, market_version))
+
+
+@st.cache_data(ttl=900, show_spinner=False)
 def load_cbb_team_schedule(team_id, season):
     return fetch_cbb_team_schedule(team_id, season)
 
@@ -7820,15 +7838,17 @@ def render_cbb_current():
     slate = pd.DataFrame()
     slate_error = None
     try:
-        slate, _ = load_cbb_current(selected_date)
+        with cbb_load_stage("current_slate"):
+            slate, _ = load_cbb_current(selected_date)
     except Exception as exc:
         slate_error = exc
 
-    cbb_history_rows = safe_load_cbb_slate_history_rows(
-        MODEL_BASELINES["CBB"],
-        MARKET_RELEASES["CBB"],
-        selected_date,
-    )
+    with cbb_load_stage("stored_slate"):
+        cbb_history_rows = safe_load_cbb_slate_history_rows(
+            MODEL_BASELINES["CBB"],
+            MARKET_RELEASES["CBB"],
+            selected_date,
+        )
     if not slate.empty:
         by_game = {str(item.get("game_id")): item for item in cbb_history_rows}
         slate = slate.copy()
@@ -7842,13 +7862,14 @@ def render_cbb_current():
         return
 
     available_conferences = []
+    metadata = pd.DataFrame()
     for column in ["Away Conference", "Home Conference", "Away Rank", "Home Rank"]:
         if column not in slate:
             slate[column] = None
     try:
-        metadata, available_conferences = load_cbb_filter_metadata(selected_date)
-        slate = enrich_cfb_filter_metadata(slate, metadata)
-        slate = attach_cbb_game_history(slate, metadata, loader=load_cbb_team_schedule)
+        with cbb_load_stage("conference_metadata"):
+            metadata, available_conferences = load_cbb_filter_metadata(selected_date)
+            slate = enrich_cfb_filter_metadata(slate, metadata)
     except Exception:
         st.caption("Conference and ranking details are temporarily unavailable for some games.")
     conferences = sorted({
@@ -7907,8 +7928,11 @@ def render_cbb_current():
         st.info("No CBB games match the selected view.")
         return
 
-    for _, row in filtered.iterrows():
-        render_wnba_card(row)
+    with cbb_load_stage("last_five_histories"):
+        filtered = attach_cbb_game_history(filtered, metadata, loader=load_cbb_team_schedule)
+    with cbb_load_stage("card_rendering"):
+        for _, row in filtered.iterrows():
+            render_wnba_card(row)
 
 
 def render_cbb_performance_section():
@@ -8134,16 +8158,18 @@ def render_cbb_model_info_sidebar():
 
 
 def render_cbb_page():
-    st.title("CBB Edge Detector")
-    mode = selected_nfl_mode()
+    with cbb_load_stage("page_total"):
+        st.title("CBB Edge Detector")
+        mode = selected_nfl_mode()
 
-    render_cbb_model_info_sidebar()
-    render_cbb_mode_pills(mode)
+        with cbb_load_stage("sidebar_summary"):
+            render_cbb_model_info_sidebar()
+        render_cbb_mode_pills(mode)
 
-    if mode == "current":
-        render_cbb_current()
-    else:
-        render_cbb_historical()
+        if mode == "current":
+            render_cbb_current()
+        else:
+            render_cbb_historical()
 
 
 @st.cache_data(ttl=120)
@@ -9703,6 +9729,7 @@ def load_cbb_current(selected_date):
         today=selected_date,
         days_ahead=0,
         slate_date=selected_date,
+        cache_history=True,
     )
 
 

@@ -2,6 +2,7 @@
 
 import pandas as pd
 import requests
+from concurrent.futures import ThreadPoolExecutor
 
 
 def fetch_cbb_team_schedule(team_id, season):
@@ -69,7 +70,7 @@ def attach_cbb_game_history(slate, metadata, loader=fetch_cbb_team_schedule):
     if result.empty or metadata.empty:
         return result
     by_id = {str(row["game_id"]): row for _, row in metadata.iterrows()}
-    schedules = {}
+    jobs = []
     for index, row in result.iterrows():
         info = by_id.get(str(row["Game ID"]))
         if info is None:
@@ -80,15 +81,23 @@ def attach_cbb_game_history(slate, metadata, loader=fetch_cbb_team_schedule):
         season = kickoff.year + 1 if kickoff.month >= 10 else kickoff.year
         for side in ("Away", "Home"):
             team_id = info.get(f"{side.lower()}_team_id")
-            if not team_id or pd.isna(team_id):
+            if pd.isna(team_id) or not team_id:
                 continue
             key = (str(team_id), season)
-            if key not in schedules:
-                try:
-                    schedules[key] = loader(*key)
-                except (requests.RequestException, ValueError):
-                    schedules[key] = []
-            result.at[index, f"{side} Last 5 Results"] = recent_team_results(
-                schedules[key], team_id, row[side], kickoff, row["Game ID"],
-            )
+            jobs.append((index, side, key, row[side], kickoff, row["Game ID"]))
+
+    def fetch(key):
+        try:
+            return key, loader(*key)
+        except (requests.RequestException, ValueError):
+            return key, []
+
+    # Workers only retrieve schedules; keep frame updates on the calling thread.
+    keys = list(dict.fromkeys(job[2] for job in jobs))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        schedules = dict(pool.map(fetch, keys))
+    for index, side, key, team, kickoff, game_id in jobs:
+        result.at[index, f"{side} Last 5 Results"] = recent_team_results(
+            schedules[key], key[0], team, kickoff, game_id,
+        )
     return result

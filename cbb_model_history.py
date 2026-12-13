@@ -154,6 +154,8 @@ def init_db(connection):
     }.items():
         if name not in columns:
             connection.execute(f"ALTER TABLE cbb_model_history ADD COLUMN {name} {kind}")
+    connection.execute("""CREATE INDEX IF NOT EXISTS cbb_history_slate_release
+        ON cbb_model_history (slate_date, model_version, market_version)""")
     connection.commit()
 
 
@@ -535,7 +537,7 @@ def record_cbb_history(
     return counts
 
 
-def load_cbb_history(model_version=None, market_version=None, db_path=DB_PATH):
+def load_cbb_history(model_version=None, market_version=None, db_path=DB_PATH, slate_date=None):
     with connect(db_path) as connection:
         init_db(connection)
         where = []
@@ -546,6 +548,9 @@ def load_cbb_history(model_version=None, market_version=None, db_path=DB_PATH):
         if market_version:
             where.append("market_version = ?")
             params.append(market_version)
+        if slate_date is not None:
+            where.append("slate_date = ?")
+            params.append(str(slate_date))
 
         where_clause = f"WHERE {' AND '.join(where)}" if where else ""
         rows = fetch_rows(
@@ -608,8 +613,10 @@ def load_cbb_performance_summary(
     model_version=None,
     market_version=None,
     db_path=DB_PATH,
+    rows=None,
 ):
-    rows = load_cbb_history(model_version, market_version, db_path)
+    if rows is None:
+        rows = load_cbb_history(model_version, market_version, db_path)
     side_signals = [
         row
         for row in rows
@@ -660,8 +667,10 @@ def load_cbb_performance_tables(
     model_version=None,
     market_version=None,
     db_path=DB_PATH,
+    rows=None,
 ):
-    rows = load_cbb_history(model_version, market_version, db_path)
+    if rows is None:
+        rows = load_cbb_history(model_version, market_version, db_path)
     if not rows:
         return {
             "core": [],

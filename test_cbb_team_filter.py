@@ -32,7 +32,7 @@ class CbbTeamFilterTests(unittest.TestCase):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
         names = {"render_cbb_current", "enrich_cfb_filter_metadata", "filter_cfb_team_scope", "sort_nfl_game_cards"}
-        source = "import streamlit as st\nimport pandas as pd\nfrom datetime import date\n"
+        source = "import streamlit as st\nimport pandas as pd\nfrom datetime import date\nfrom cbb_performance import cbb_load_stage\n"
         source += "\n".join(ast.unparse(n) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names)
         source += '''
 FALLBACK_TIMEZONE = "America/New_York"
@@ -62,7 +62,9 @@ metadata = pd.DataFrame([
     {"game_id": "soon", "away_conference": "SEC", "home_conference": "Big Ten", "away_rank": None, "home_rank": 25},
 ])
 load_cbb_filter_metadata = lambda _: (metadata, ["ACC", "Big Ten", "SEC"])
-attach_cbb_game_history = lambda slate, metadata, loader: slate
+def attach_cbb_game_history(slate, metadata, loader):
+    st.session_state["history_game_ids"] = slate["Game ID"].tolist()
+    return slate
 load_cbb_team_schedule = lambda *args: []
 '''
         if unavailable:
@@ -77,8 +79,10 @@ load_cbb_team_schedule = lambda *args: []
         self.assertEqual([x.value for x in app.markdown], ["Card: Soon", "Card: Later", "Card: Live", "Card: Final"])
         app.selectbox[0].select("Any Top 25 Team").run()
         self.assertEqual([x.value for x in app.markdown], ["Card: Soon", "Card: Live"])
+        self.assertEqual(app.session_state["history_game_ids"], ["soon", "live"])
         app.selectbox[0].select("ACC").run()
         self.assertEqual([x.value for x in app.markdown], ["Card: Later", "Card: Final"])
+        self.assertEqual(app.session_state["history_game_ids"], ["later", "final"])
         self.assertTrue(any("Snapshot as of:" in x.value for x in app.caption))
 
     def test_metadata_outage_keeps_all_games_available(self):

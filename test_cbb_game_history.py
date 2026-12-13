@@ -3,6 +3,7 @@ from html import escape
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
+from threading import Barrier, Lock
 
 import pandas as pd
 import requests
@@ -21,6 +22,26 @@ def event(identifier, day, own_score=80, opponent_score=70, completed=True, neut
 
 
 class CbbGameHistoryTests(unittest.TestCase):
+    def test_schedule_fetches_overlap_and_deduplicate_teams(self):
+        barrier = Barrier(2)
+        lock = Lock()
+        calls = []
+        def loader(team_id, season):
+            with lock:
+                calls.append((team_id, season))
+            barrier.wait(timeout=5)
+            return [event("old", 1)]
+        slate = pd.DataFrame([
+            {"Game ID": identifier, "Sort Date": f"2026-11-{day}T23:00Z", "Away": "Away", "Home": "Home"}
+            for identifier, day in [("a", 10), ("b", 12)]
+        ], index=[10, 20])
+        metadata = pd.DataFrame([{"game_id": identifier, "away_team_id": "1", "home_team_id": "2"}
+                                 for identifier in ["a", "b"]])
+        result = attach_cbb_game_history(slate, metadata, loader)
+        self.assertCountEqual(calls, [("1", 2027), ("2", 2027)])
+        self.assertEqual(result.index.tolist(), [10, 20])
+        self.assertEqual(len(result.at[20, "Home Last 5 Results"]), 1)
+
     def test_last_five_are_newest_first_and_exclude_current_future_live(self):
         events = [event(str(day), day) for day in range(1, 9)]
         events += [event("live", 9, completed=False), event("current", 9), event("future", 12)]
@@ -77,7 +98,8 @@ class CbbGameHistoryTests(unittest.TestCase):
         metadata = pd.DataFrame([{"game_id": "target", "away_team_id": "1", "home_team_id": "2"}])
         loader = Mock(return_value=[event("1", 1)])
         result = attach_cbb_game_history(slate, metadata, loader)
-        self.assertEqual(loader.call_args_list[0].args, ("1", 2027))
+        loader.assert_any_call("1", 2027)
+        loader.assert_any_call("2", 2027)
         self.assertEqual(result.iloc[0]["Side Edge"], "Away")
         self.assertEqual(len(result.iloc[0]["Away Last 5 Results"]), 1)
         self.assertNotIn("Away Last 5 Results", slate)
