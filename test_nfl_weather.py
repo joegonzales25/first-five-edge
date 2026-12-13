@@ -43,6 +43,20 @@ def forecast():
 
 
 class NflWeatherTests(unittest.TestCase):
+    def test_player_availability_placeholder_is_separate_from_weather(self):
+        tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
+        function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "nfl_analysis_sections")
+        namespace = {"nfl_challenger_metric_rows": lambda *_: [],
+                     "nfl_scoring_environment_detail": lambda _: "Scoring context",
+                     "nfl_signal_agreement": lambda _: "Agreement"}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "app.py", "exec"), namespace)
+        sections = namespace["nfl_analysis_sections"]({})
+        availability = next(s for s in sections if s["section"] == "Player Availability")
+        self.assertEqual(availability["signal"], "Not yet modeled")
+        self.assertIn("quarterback", availability["detail"])
+        self.assertNotIn("weather", json.dumps(availability).lower())
+        self.assertNotIn("Availability / Weather", [s["section"] for s in sections])
+
     def test_kickoff_hour_units_and_missing_fields(self):
         weather = forecast()
         self.assertEqual(weather["status"], "Forecast")

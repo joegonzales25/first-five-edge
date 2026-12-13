@@ -4304,12 +4304,9 @@ def nfl_analysis_sections(row):
             "detail": "Volatility is inferred from model separation and confidence until turnover-specific inputs are added.",
         },
         {
-            "section": "Availability / Weather",
-            "signal": "Pending",
-            "detail": "Live injury, quarterback status, and weather inputs are not fully modeled in v1.0.",
-            "metrics": nfl_challenger_metric_rows(
-                row, ["weather_total_adjustment"]
-            ),
+            "section": "Player Availability",
+            "signal": "Not yet modeled",
+            "detail": "Live injury and quarterback availability inputs are not fully modeled in v1.0.",
         },
         {
             "section": "Signal Agreement",
