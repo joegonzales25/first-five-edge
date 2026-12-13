@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
+from nfl_weather import decode_weather, valid_weather_context
 
 from history_backend_config import resolve_history_backend
 from market_forward import init_market_db, persist_market_row, reconcile_market_results
@@ -140,6 +141,7 @@ def init_db(connection):
         for row in fetch_rows(connection, "PRAGMA table_info(nfl_model_history)")
     }
     optional_columns = {
+        "weather_context": "TEXT",
         "pregame_analysis": "TEXT",
         "first_half_version": "TEXT",
         "first_half_pick": "TEXT",
@@ -183,6 +185,11 @@ def init_db(connection):
             connection.execute(
                 f"ALTER TABLE nfl_model_history ADD COLUMN {column} {column_type}"
             )
+    connection.execute("""CREATE TABLE IF NOT EXISTS nfl_weather_observations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL,
+        model_version TEXT NOT NULL, market_version TEXT NOT NULL,
+        captured_at TEXT NOT NULL, weather_context TEXT NOT NULL,
+        UNIQUE(game_id, model_version, market_version, captured_at))""")
     connection.commit()
 
 
@@ -296,6 +303,7 @@ def grade_scoring(segment, pick, actual_total, baseline, completed):
 
 def prediction_values(row, market_version, model_version, now_text):
     return {
+        "weather_context": valid_weather_context(row.get("Weather Context"), row.get("Scheduled Kickoff"), now_text),
         "pregame_analysis": row.get("Pregame Analysis"),
         "first_half_version": row.get("First Half Version"),
         "first_half_pick": row.get("First Half Pick"),
@@ -484,6 +492,8 @@ def update_prediction(connection, row_id, values):
     columns = [column for column in values if column not in immutable]
     if not values.get("pregame_analysis"):
         columns = [column for column in columns if column != "pregame_analysis"]
+    if decode_weather(values.get("weather_context")).get("status") not in {"Forecast", "Indoor"}:
+        columns = [column for column in columns if column != "weather_context"]
     if not values.get("first_half_version"):
         columns = [column for column in columns if not column.startswith("first_half_")]
     connection.execute(
@@ -568,7 +578,7 @@ def record_nfl_history(
         return counts
 
     now = now or utc_now()
-    now_text = now.isoformat(timespec="seconds")
+    now_text = now.isoformat(timespec="microseconds")
     with connect(db_path) as connection:
         init_db(connection)
         init_market_db(connection)
@@ -593,6 +603,7 @@ def record_nfl_history(
                 )
                 if not is_open:
                     values["pregame_analysis"] = None
+                    values["weather_context"] = None
                     values["snapshot_status"] = "Not Tracked"
                     values["locked_at"] = now_text
                     counts["not_tracked"] += 1
@@ -619,6 +630,13 @@ def record_nfl_history(
                     connection, game_id, market_version, model_version
                 )
 
+            if is_open and existing.get("snapshot_status") == "Pregame":
+                weather = valid_weather_context(row.get("Weather Context"), row.get("Scheduled Kickoff"), now)
+                decoded = decode_weather(weather)
+                if decoded.get("status") in {"Forecast", "Indoor"}:
+                    connection.execute("""INSERT OR IGNORE INTO nfl_weather_observations
+                        (game_id, model_version, market_version, captured_at, weather_context)
+                        VALUES (?, ?, ?, ?, ?)""", (str(game_id), model_version, market_version, decoded["captured_at"], weather))
             persist_market_row(connection, "NFL", row, existing, model_version, market_version, now)
             should_lock = not is_open
             away_half = safe_int(row.get("Away First Half"))

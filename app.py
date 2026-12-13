@@ -22,6 +22,7 @@ from nfl_schedule_store import (
     load_latest_nfl_features,
     load_nfl_schedule_inventory,
 )
+from nfl_weather import decode_weather
 from wnba_agent import (
     backtest_no_rest_schedule,
     build_current_season_lab as build_wnba_current_season_lab,
@@ -4333,6 +4334,41 @@ def render_nfl_analysis_sections(row):
         st.markdown("| Metric | Value |\n|---|---|\n" + table_rows)
 
 
+def render_nfl_weather(row):
+    st.markdown("### Pregame Weather")
+    weather = decode_weather(row.get("Weather Context"))
+    if not weather:
+        st.caption("No pregame weather snapshot captured.")
+        return
+    st.caption(f"Captured: {format_snapshot_time(weather.get('captured_at'))} | {weather.get('source', 'N/A')}")
+    current_kickoff = pd.to_datetime(row.get("Scheduled Kickoff"), utc=True, errors="coerce")
+    weather_kickoff = pd.to_datetime(weather.get("scheduled_kickoff"), utc=True, errors="coerce")
+    if pd.notna(current_kickoff) and pd.notna(weather_kickoff) and current_kickoff != weather_kickoff:
+        st.caption("Weather snapshot refers to a different scheduled kickoff.")
+    if weather.get("forecast_updated_at"):
+        st.caption(f"Forecast issued: {format_snapshot_time(weather['forecast_updated_at'])}")
+    def metric(key, unit):
+        value = weather.get(key)
+        return f"{value:g} {unit}" if isinstance(value, (float, int)) else "Unavailable"
+    rows = [("Status", weather.get("status")), ("Forecast For", format_snapshot_time(weather.get("scheduled_kickoff"))),
+            ("Stadium", weather.get("stadium") or "Unknown"),
+            ("Exposure", weather.get("exposure")), ("Roof Position", weather.get("roof_position"))]
+    if weather.get("status") == "Forecast":
+        rows.extend([
+            ("Conditions", weather.get("conditions") or "Unavailable"),
+            ("Temperature", metric("temperature_f", "F")),
+            ("Wind", metric("wind_mph", "mph") if weather.get("wind_mph") is not None else weather.get("wind_description") or "Unavailable"),
+            ("Wind Direction", weather.get("wind_direction") or "Unavailable"),
+            ("Gusts", metric("wind_gust_mph", "mph")),
+            ("Precipitation Chance", metric("precipitation_probability", "%")),
+        ])
+    elif weather.get("reason"):
+        rows.append(("Detail", weather["reason"]))
+    st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
+        f"| {key} | {str(value).replace('|', '/').replace(chr(10), ' ')} |" for key, value in rows))
+    st.caption("Informational only | No model adjustment")
+
+
 def render_nfl_pregame_comparison(row):
     is_cfb = row.get("Sport") == "CFB"
     raw = row.get("Pregame Analysis")
@@ -4522,6 +4558,7 @@ def render_nfl_card(row, historical=False):
             )
             return
 
+        render_nfl_weather(row)
         render_nfl_analysis_sections(row)
         st.markdown("### First Half Watch")
         half_version = row.get("First Half Version")
@@ -5288,6 +5325,7 @@ def nfl_slate_from_history(rows):
                 "Actual Total": row.get("actual_total"),
                 "Predicted Winner": row.get("predicted_winner"),
                 "Pregame Analysis": row.get("pregame_analysis"),
+                "Weather Context": row.get("weather_context"),
                 "Model Signal": row.get("model_signal") or "Pass",
                 "Edge Score": row.get("edge_score") or 0,
                 "Confidence": row.get("confidence") or "Pass",
