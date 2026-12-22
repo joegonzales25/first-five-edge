@@ -4316,9 +4316,11 @@ def nfl_analysis_sections(row):
     ]
 
 
-def render_nfl_analysis_sections(row):
+def render_nfl_analysis_sections(row, include_availability=True):
     st.markdown("### Edge Breakdown")
     for section in nfl_analysis_sections(row):
+        if not include_availability and section["section"] == "Player Availability":
+            continue
         st.markdown(f"#### {section['section']}")
         rows = [
             ("Signal", section["signal"]),
@@ -4519,9 +4521,42 @@ def render_nfl_card(row, historical=False):
     """)
 
     with st.expander(f"\U0001f50d Analysis: {row['Game']}"):
-        render_sport_market_comparison(row, "NFL")
+        render_nfl_analysis(row, historical=historical)
+
+
+def render_nfl_analysis(row, historical=False):
+    away_team, home_team = split_game_name(row["Game"])
+    schedule_only = row.get("Snapshot Status") == "Schedule Only"
+    with st.expander("Team & Matchup", expanded=False):
         if not historical:
             render_nfl_pregame_comparison(row)
+        if row.get("Decision State"):
+            st.markdown("### Venue")
+            st.markdown(f"""
+            | Metric | Value |
+            |---|---|
+            | Stadium | {row.get("Stadium") or "TBD"} |
+            | Roof | {row.get("Roof") or "TBD"} |
+            | Surface | {row.get("Surface") or "TBD"} |
+            | Neutral Site | {"Yes" if row.get("Neutral Site") else "No"} |
+            """)
+        if not schedule_only:
+            render_nfl_weather(row)
+            availability = next(
+                section for section in nfl_analysis_sections(row)
+                if section["section"] == "Player Availability"
+            )
+            st.markdown("### Player Availability")
+            st.markdown(
+                "| Metric | Value |\n|---|---|\n"
+                f"| Signal | {availability['signal']} |\n"
+                f"| Detail | {availability['detail']} |"
+            )
+        elif historical:
+            st.caption("No saved team comparison is available for this matchup.")
+
+    with st.expander("Model & Market", expanded=False):
+        render_sport_market_comparison(row, "NFL")
         if historical:
             st.markdown("### Result Review")
             st.markdown(f"""
@@ -4542,10 +4577,6 @@ def render_nfl_card(row, historical=False):
             | Decision State | {row.get("Decision State")} |
             | Feature Readiness | {row.get("Feature Readiness", "Awaiting Features")} |
             | Feature Snapshot | {format_snapshot_time(row.get("Feature Snapshot As Of"))} |
-            | Stadium | {row.get("Stadium") or "TBD"} |
-            | Roof | {row.get("Roof") or "TBD"} |
-            | Surface | {row.get("Surface") or "TBD"} |
-            | Neutral Site | {"Yes" if row.get("Neutral Site") else "No"} |
             """)
 
         if schedule_only:
@@ -4555,8 +4586,7 @@ def render_nfl_card(row, historical=False):
             )
             return
 
-        render_nfl_weather(row)
-        render_nfl_analysis_sections(row)
+        render_nfl_analysis_sections(row, include_availability=False)
         st.markdown("### First Half Watch")
         half_version = row.get("First Half Version")
         half_margin = row.get("First Half Margin")
