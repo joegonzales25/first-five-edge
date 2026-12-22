@@ -224,6 +224,7 @@ def forward_rows(history):
         for comparison in comparison_rows(row, context):
             if comparison["Market"] == wanted:
                 result.append({"Slate": saved.get("slate_date"), "Model": saved.get("model_version"),
+                               "Game Scope": saved.get("game_scope") or "Unknown",
                                "Market Version": saved.get("market_version"),
                                "Baseline Pick": saved.get("pick"), "Baseline Confidence": saved.get("confidence"),
                                "Decision Tier": saved.get("decision_tier"),

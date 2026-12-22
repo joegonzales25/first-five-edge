@@ -210,8 +210,16 @@ def normalize_classification(value):
 
 
 def postseason_game_allowed(game: dict) -> bool:
-    notes = str(game.get("notes") or "").lower()
-    return any(keyword in notes for keyword in POSTSEASON_KEYWORDS)
+    # FBS membership is checked separately by both normalizers.
+    return True
+
+
+def cfb_game_scope(game: dict) -> str:
+    season_type = str(game.get("season_type") or "").lower()
+    if season_type == "postseason":
+        notes = str(game.get("notes") or "").lower()
+        return "CFP" if any(word in notes for word in POSTSEASON_KEYWORDS) else "Bowl"
+    return "Regular Season" if season_type == "regular" else "Unknown"
 
 
 def first_half_points(line_scores):

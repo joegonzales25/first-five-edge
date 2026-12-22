@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from cfb_data import load_cfb_prior_season, load_cfb_season
+from cfb_data import cfb_game_scope, load_cfb_prior_season, load_cfb_season
 
 
 EASTERN = ZoneInfo("America/New_York")
@@ -352,6 +352,11 @@ def build_current_slate(
 
         # Availability remains a recorded warning, not a full-game tier cap.
         downgrade_reasons.append("Availability unverified")
+        game_scope = cfb_game_scope(game)
+        if game_scope == "Bowl":
+            downgrade_reasons.append(
+                "Bowl roster availability unverified: opt-outs, transfers and coaching changes"
+            )
         # The early-game signal is not an independently calibrated model.
         first_half_segment = cap_segment(first_half_segment, "Watch")
 
@@ -405,6 +410,7 @@ def build_current_slate(
         if eastern_date(game["game_date_dt"]) == target_date:
             row = {
                 "Sport": "CFB",
+                "Game Scope": game_scope,
                 "Game ID": game["game_id"],
                 "Season": int(game["season"]),
                 "Week": game.get("week"),

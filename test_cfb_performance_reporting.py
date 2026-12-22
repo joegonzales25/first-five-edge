@@ -57,8 +57,8 @@ class CfbReportingTests(unittest.TestCase):
         names = {"render_cfb_performance_section", "render_cfb_model_performance",
                  "cfb_filtered_history", "render_market_performance"}
         today = datetime.now(ZoneInfo("America/New_York")).date()
-        rows = [saved_row(), saved_row(market="Scoring Environment", decision_tier="Lean"),
-                saved_row(market="First Half"), saved_row(game_id="old", slate_date="2000-01-01"),
+        rows = [saved_row(game_scope="Bowl"), saved_row(market="Scoring Environment", decision_tier="Lean", game_scope="CFP"),
+                saved_row(market="First Half", game_scope="Regular Season"), saved_row(game_id="old", slate_date="2000-01-01"),
                 saved_row(game_id="future", slate_date=(today + timedelta(days=1)).isoformat())]
         source = '''import streamlit as st
 import pandas as pd
@@ -110,11 +110,30 @@ load_cfb_performance_tables=lambda **kwargs:dict(tier=[],market=[])
         self.assertEqual(set(detail["Market"]), {"Spread", "Total"})
         self.assertTrue(all(detail["Model Track"] == "Baseline"))
         self.assertNotIn("Challenger", " ".join(e.label for e in app.expander))
-        app.selectbox[1].select("All").run()
+        app.selectbox(key="cfb_market_days").select("All").run()
         self.assertEqual(len(app.exception), 0)
-        app.selectbox[1].select("Custom").run()
+        app.selectbox(key="cfb_market_days").select("Custom").run()
         self.assertEqual(len(app.exception), 0)
         self.assertEqual(app.expander[-1].label, "Exports")
+
+    def test_bowl_and_cfp_filters_separate_both_reports(self):
+        app = self.app()
+        app.selectbox(key="cfb_model_scope").select("Bowl").run()
+        self.assertFalse(app.exception)
+        details = next(d.value for d in app.dataframe if "Pick" in d.value.columns)
+        self.assertEqual(details["Game Scope"].tolist(), ["Bowl"])
+        app.selectbox(key="cfb_model_scope").select("CFP").run()
+        details = next(d.value for d in app.dataframe if "Pick" in d.value.columns)
+        self.assertEqual(details["Signal"].tolist(), ["Scoring"])
+        app.segmented_control[0].set_value("Model vs Market").run()
+        app.selectbox(key="cfb_market_scope").select("Bowl").run()
+        self.assertFalse(app.exception)
+        details = next(d.value for d in app.dataframe if "Comparison" in d.value.columns)
+        self.assertEqual(details["Game Scope"].tolist(), ["Bowl"])
+        self.assertEqual(details["Market"].tolist(), ["Spread"])
+        app.selectbox(key="cfb_market_scope").select("CFP").run()
+        details = next(d.value for d in app.dataframe if "Comparison" in d.value.columns)
+        self.assertEqual(details["Market"].tolist(), ["Total"])
 
 
 if __name__ == "__main__":

@@ -161,15 +161,16 @@ Status: Approved for v0
 Regular season: Included
 Conference championships: Included
 College Football Playoff: Included
-Non-playoff bowls: Excluded initially
+Non-playoff bowls: Included from December 22, 2026 (see cfb_bowl_coverage.md)
 Preseason and spring games: Excluded
 ```
 
 CFP decisions must be downgraded when quarterback, roster, coaching, or other
-material availability information is incomplete. Non-playoff bowls remain
-excluded because opt-outs, transfers, coaching changes, and motivation create
-a materially different prediction environment. Bowl expansion can be reviewed
-later as a separate release decision.
+material availability information is incomplete. Non-playoff bowls were excluded
+initially because opt-outs, transfers, coaching changes, and motivation create
+a materially different prediction environment. The approved December 22, 2026
+scope expansion adds bowl coverage with availability warnings and separate
+report filters; it does not add numerical availability adjustments.
 
 ### 4. First Half Activation Gate
 

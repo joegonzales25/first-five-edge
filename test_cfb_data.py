@@ -126,7 +126,7 @@ class CfbDataTests(unittest.TestCase):
             date(2025, 7, 1), date(2026, 1, 31)
         )
 
-    def test_excludes_non_playoff_postseason_games(self):
+    def test_includes_non_playoff_fbs_bowls(self):
         bowl = event()
         bowl["season"] = {
             "year": 2026,
@@ -142,7 +142,14 @@ class CfbDataTests(unittest.TestCase):
             {"1": "Example Conference"},
         )
 
-        self.assertTrue(games.empty)
+        self.assertEqual(len(games), 1)
+        self.assertEqual(games.iloc[0]["season_type"], "postseason")
+        self.assertEqual(games.iloc[0]["notes"], "Example Sponsor Bowl")
+
+    def test_postseason_fcs_only_game_remains_excluded(self):
+        bowl = event()
+        bowl["season"] = {"year": 2026, "type": 3, "slug": "post-season"}
+        self.assertTrue(normalize_espn_games([bowl], {"other": "FBS"}).empty)
 
 
 class EspnRangeTests(unittest.TestCase):

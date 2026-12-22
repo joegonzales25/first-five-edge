@@ -4900,6 +4900,8 @@ def game_card_title(row):
 def cfb_availability_notice(row):
     if row.get("Sport") != "CFB":
         return ""
+    if row.get("Game Scope") == "Bowl":
+        return '<div class="muted">Bowl | Roster availability unverified: opt-outs, transfers and coaching changes</div>'
     reasons = str(row.get("Downgrade Reasons", "")).lower()
     status = str(row.get("Availability Status", "")).lower()
     if "availability" in reasons or status in {"unverified", "incomplete"}:
@@ -5877,6 +5879,12 @@ def render_market_performance(sport):
         st.error("Stored market comparisons temporarily unavailable.")
         return
     tracks_available = sport in {"NFL", "CBB"}
+    scope_filter = "All"
+    if sport == "CFB":
+        scope_filter = st.selectbox(
+            "Game Scope", ["All", "Regular Season", "CFP", "Bowl", "Unknown"],
+            key="cfb_market_scope",
+        )
     controls = st.columns(3 if tracks_available else 2)
     track = controls[0].selectbox("Model Track", ["Both", "Baseline", "Challenger"], key=f"{prefix}_market_track") if tracks_available else "Baseline"
     market = controls[1 if tracks_available else 0].selectbox("Market", ["All", "Spread", "Total"], key=f"{prefix}_market_type")
@@ -5919,8 +5927,12 @@ def render_market_performance(sport):
                                     key=f"{prefix}_market_release")
     version = None if release == "All" else release
     scoped = filter_market_report(report, start, end, version=version)
+    if sport == "CFB" and scope_filter != "All" and not scoped.empty:
+        scoped = scoped[scoped["Game Scope"] == scope_filter]
     selected = filter_market_report(scoped, track=track, market=market, result=result, band=band)
     st.caption(f"{len(selected)} comparisons | {window_filter}: {range_label} | {track} | {market} | {result} | {band} | Baseline release: {release}")
+    if sport == "CFB":
+        st.caption(f"Game scope: {scope_filter} | Unknown indicates missing legacy scope metadata")
     captures = [decode_context(r.get("market_context")).get("captured_at") for r in saved
                 if in_date_range(r.get("slate_date"))
                 and (version is None or r.get("model_version") == version)]
@@ -5974,6 +5986,8 @@ def render_market_performance(sport):
             exported = selected.assign(**{"Report Start": start_text, "Report End": end_text, "Report Window": window_filter,
                                           "Track Filter": track, "Market Filter": market,
                                           "Result Filter": result, "Difference Filter": band, "Release Filter": release})
+            if sport == "CFB":
+                exported = exported.assign(**{"Scope Filter": scope_filter})
             st.download_button("Download Filtered Market CSV", exported.to_csv(index=False),
                                f"{prefix}_market_filtered.csv", "text/csv", key=f"{prefix}_market_filtered_csv")
         if not paired.empty:
@@ -8393,6 +8407,7 @@ def cfb_slate_from_history(rows):
             {
                 "Sport": "CFB",
                 "Game ID": base.get("game_id"),
+                "Game Scope": base.get("game_scope") or "Unknown",
                 "Season": base.get("season"),
                 "Week": base.get("week"),
                 "Scheduled Kickoff": base.get("scheduled_kickoff"),
@@ -8641,7 +8656,13 @@ def render_cfb_model_performance():
             key="cfb_performance_model_filter",
         )
 
+    scope_filter = st.selectbox(
+        "Game Scope", ["All", "Regular Season", "CFP", "Bowl", "Unknown"],
+        key="cfb_model_scope",
+    )
     source_rows = all_rows if model_filter == "All" else current_rows
+    if scope_filter != "All":
+        source_rows = [r for r in source_rows if (r.get("game_scope") or "Unknown") == scope_filter]
     date_range = None
     if window_filter == "Custom":
         today = datetime.now(ZoneInfo(FALLBACK_TIMEZONE)).date()
@@ -8662,6 +8683,7 @@ def render_cfb_model_performance():
     )
     details = cfb_report_details(filtered_rows)
     st.caption(f"{len(details)} decisions | {model_filter} | {window_filter} | {market_filter} | {tier_filter} | {confidence_filter} | {outcome_filter}")
+    st.caption(f"Game scope: {scope_filter} | Unknown indicates missing legacy scope metadata")
     st.caption(format_snapshot_caption(filtered_rows))
     st.caption("Outright winner / internal scoring baseline / halftime leader | No sportsbook spreads or totals")
     if not details.empty:
@@ -8700,6 +8722,7 @@ def render_cfb_model_performance():
             exported = details.assign(**{"Report Window": window_filter, "Signal Filter": market_filter,
                                           "Decision Filter": tier_filter, "Confidence Filter": confidence_filter,
                                           "Outcome Filter": outcome_filter, "Model Filter": model_filter})
+            exported = exported.assign(**{"Scope Filter": scope_filter})
             if date_range is not None:
                 exported = exported.assign(**{"Report Start": date_range[0].isoformat(), "Report End": date_range[1].isoformat()})
             st.download_button("Download Filtered Model CSV", exported.to_csv(index=False),

@@ -214,6 +214,7 @@ def cfb_report_details(rows):
             continue
         details.append({
             "Slate": row.get("slate_date"), "Signal": signal, "Stored Market": row.get("market"),
+            "Game Scope": row.get("game_scope") or "Unknown",
             "Model Track": "Baseline", "Segment": row.get("decision_tier"), "Game": row.get("game"),
             "Pick": row.get("pick"), "Confidence": row.get("confidence"), "Score": row.get("score"),
             "Result": row.get("result") or "Pending", "Status": row.get("status"),

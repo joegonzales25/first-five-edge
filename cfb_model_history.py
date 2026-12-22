@@ -168,6 +168,7 @@ def init_db(connection):
         "home_rank": "INTEGER",
         "pregame_analysis": "TEXT",
         "market_context": "TEXT",
+        "game_scope": "TEXT",
     }.items():
         if name not in columns:
             connection.execute(
@@ -283,6 +284,7 @@ def prediction_values(
         "slate_date": str(slate_date),
         "market": market,
         "game": row.get("Game"),
+        "game_scope": row.get("Game Scope"),
         "away_team": row.get("Away"),
         "home_team": row.get("Home"),
         "away_conference": row.get("Away Conference"),
@@ -384,7 +386,7 @@ def update_open_prediction(connection, row_id, values):
         "scheduled_kickoff",
         "updated_at",
     ]
-    for column in ("pregame_analysis", "market_context", "away_conference", "home_conference", "away_rank", "home_rank"):
+    for column in ("pregame_analysis", "market_context", "away_conference", "home_conference", "away_rank", "home_rank", "game_scope"):
         if db_value(values.get(column)) is not None:
             mutable.append(column)
     connection.execute(
