@@ -4909,6 +4909,36 @@ def cfb_availability_notice(row):
     return ""
 
 
+def render_cfb_analysis(row):
+    with st.expander("Team & Matchup", expanded=False):
+        render_nfl_pregame_comparison(row)
+        st.markdown("### Player Availability")
+        if row.get("Game Scope") == "Bowl":
+            st.caption("Bowl roster availability unverified: opt-outs, transfers and coaching changes.")
+        else:
+            st.caption("Player availability unverified.")
+
+    with st.expander("Model & Market", expanded=False):
+        render_cfb_market_comparison(row)
+        st.markdown("### Model Detail")
+        rows = [
+            ("Full Game Edge", row["Side Edge"]),
+            ("Full Game Edge Result", row.get("Side Result", row.get("Winner Result", "Pending"))),
+            ("Scoring Environment", row["Scoring Edge"]),
+            ("Scoring Environment Result", row.get("Scoring Result", "Pending")),
+            ("First Half", row["Early Edge"]),
+            ("Edge Score", row["Edge Score"]),
+            ("Confidence", row["Confidence"]),
+            ("Model Margin", row["Model Margin"]),
+            ("Projected Total", row["Projected Total"]),
+            ("League Total Baseline", row["League Total Baseline"]),
+        ]
+        st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
+            "| " + str(label).replace("|", "\\|") + " | "
+            + str(value).replace("|", "\\|") + " |" for label, value in rows
+        ))
+
+
 def render_wnba_card(row, historical=False):
     sport = row.get("Sport")
     title = game_card_title(row)
@@ -5006,20 +5036,19 @@ def render_wnba_card(row, historical=False):
     """)
 
     with st.expander(f"Analysis: {title}"):
+        if sport == "CFB":
+            render_cfb_analysis(row)
+            return
         if sport in {"NBA", "CBB"}:
             render_sport_market_comparison(row, sport)
-        if row.get("Sport") == "CFB":
-            render_cfb_market_comparison(row)
-            render_nfl_pregame_comparison(row)
-        else:
-            discovery_labels = market_discovery_labels(row)
-            if discovery_labels:
-                st.markdown("### Discovery Signals")
-                for label in discovery_labels:
-                    st.markdown(f"- {label}")
-            st.markdown("### Key Factors")
-            for factor in row["Key Factors List"]:
-                st.markdown(f"- {factor}")
+        discovery_labels = market_discovery_labels(row)
+        if discovery_labels:
+            st.markdown("### Discovery Signals")
+            for label in discovery_labels:
+                st.markdown(f"- {label}")
+        st.markdown("### Key Factors")
+        for factor in row["Key Factors List"]:
+            st.markdown(f"- {factor}")
 
         if sport == "CBB":
             st.markdown("### Challenger Track")

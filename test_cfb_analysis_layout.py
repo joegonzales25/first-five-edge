@@ -1,0 +1,95 @@
+import ast
+from pathlib import Path
+import unittest
+
+from streamlit.testing.v1 import AppTest
+
+
+ROW = {
+    "Sport": "CFB", "Game": "Iowa @ Tennessee", "Away": "Iowa", "Home": "Tennessee",
+    "Game Scope": "CFP", "Model Signal": "Iowa", "Side Edge": "Iowa Watch",
+    "Scoring Edge": "Low Scoring Environment", "Early Edge": "Pass",
+    "Edge Score": 12, "Confidence": "C", "Model Margin": 2.29,
+    "Projected Total": 35, "League Total Baseline": 50,
+    "Status": "Scheduled", "Key Factors List": ["Stored factor"],
+}
+
+
+def render(row):
+    tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
+    names = {"render_cfb_analysis", "render_wnba_card", "cfb_availability_notice"}
+    source = '''
+import streamlit as st
+from html import escape
+game_card_title = lambda row: row["Game"]
+format_local_card_time = lambda row: "Stored kickoff"
+nfl_signal_class = lambda row: "badge-pass"
+mls_signal_segment = lambda *args: "Pass"
+render_cfb_inline_results = lambda row: ("", "", "")
+render_wnba_result_strip = lambda row: ""
+render_wnba_key_factors = lambda row: ""
+market_discovery_labels = lambda row: []
+def render_cfb_market_comparison(row):
+    st.markdown("### Model vs Market")
+    st.caption("No pregame market quote captured.")
+def render_sport_market_comparison(row, sport):
+    st.markdown("### Other Sport Market")
+def render_nfl_pregame_comparison(row):
+    st.markdown("### Pregame Team Comparison")
+    st.markdown("### Offense")
+    st.markdown("### Defense")
+    st.markdown("### Last 5 Game Results")
+'''
+    source += "\n\n".join(ast.unparse(n) for n in tree.body
+                            if isinstance(n, ast.FunctionDef) and n.name in names)
+    source += f"\nrender_wnba_card({row!r})\n"
+    return AppTest.from_string(source).run()
+
+
+class CFBAnalysisLayoutTests(unittest.TestCase):
+    def test_cfb_card_has_two_collapsed_groups_inside_existing_analysis(self):
+        app = render(ROW)
+        self.assertFalse(app.exception)
+        self.assertEqual([e.label for e in app.expander], [
+            "Analysis: Iowa @ Tennessee", "Team & Matchup", "Model & Market",
+        ])
+        self.assertTrue(all(not e.proto.expanded for e in app.expander))
+        team = "\n".join(x.value for x in app.expander[1].markdown)
+        model = "\n".join(x.value for x in app.expander[2].markdown)
+        for label in ("Pregame Team Comparison", "Offense", "Defense", "Last 5 Game Results",
+                      "Player Availability"):
+            self.assertIn(label, team)
+            self.assertNotIn(label, model)
+        for label in ("Model vs Market", "Model Detail", "Full Game Edge Result",
+                      "Scoring Environment Result", "First Half", "Edge Score", "Confidence",
+                      "Model Margin", "2.29", "Projected Total", "League Total Baseline"):
+            self.assertIn(label, model)
+        self.assertIn("No pregame market quote captured.",
+                      " ".join(x.value for x in app.expander[2].caption))
+
+    def test_bowl_group_keeps_specific_availability_warning(self):
+        app = render({**ROW, "Game Scope": "Bowl"})
+        self.assertFalse(app.exception)
+        self.assertIn("opt-outs, transfers and coaching changes",
+                      " ".join(x.value for x in app.expander[1].caption))
+
+    def test_locked_card_preserves_results(self):
+        app = render({**ROW, "Snapshot Status": "Locked", "Status": "Final",
+                      "Side Result": "Correct", "Scoring Result": "Missed"})
+        self.assertFalse(app.exception)
+        model = "\n".join(x.value for x in app.expander[2].markdown)
+        self.assertIn("Full Game Edge Result | Correct", model)
+        self.assertIn("Scoring Environment Result | Missed", model)
+
+    def test_nba_keeps_shared_card_layout_without_cfb_subexpanders(self):
+        app = render({**ROW, "Sport": "NBA"})
+        self.assertFalse(app.exception)
+        self.assertEqual([e.label for e in app.expander], ["Analysis: Iowa @ Tennessee"])
+        text = "\n".join(x.value for x in app.markdown)
+        self.assertIn("Other Sport Market", text)
+        self.assertIn("Stored factor", text)
+        self.assertIn("Model Detail", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
