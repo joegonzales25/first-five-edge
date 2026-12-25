@@ -30,7 +30,7 @@ format_local_card_time = lambda row: "Stored kickoff"
 nfl_signal_class = lambda row: "badge-pass"
 mls_signal_segment = lambda *args: "Pass"
 render_cfb_inline_results = lambda row: ("", "", "")
-render_wnba_result_strip = lambda row: ""
+render_wnba_result_strip = lambda row: '<div>Separate Model Results panel</div>'
 render_wnba_key_factors = lambda row: '<div class="key-factors">Stored card key factors</div>'
 market_discovery_labels = lambda row: []
 def render_cfb_market_comparison(row):
@@ -58,6 +58,7 @@ class CFBAnalysisLayoutTests(unittest.TestCase):
                 self.assertFalse(app.exception)
                 html = app.get("html")
                 self.assertNotIn('class="badge ', html[0].proto.body)
+                self.assertNotIn("Separate Model Results panel", html[0].proto.body)
                 self.assertIn('class="game-title"', html[0].proto.body)
                 self.assertIn("Stored kickoff", html[0].proto.body)
                 self.assertNotIn("Stored card key factors", html[0].proto.body)

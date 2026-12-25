@@ -1,9 +1,10 @@
 """Display-only projections and stored sportsbook comparisons for game cards."""
 
 from html import escape
+from datetime import datetime, timezone
 import re
 
-from cfb_market import decode_context, number
+from cfb_market import decode_context, number, valid_context
 
 
 # Temporary presentation switches; prediction and grading pipelines are unchanged.
@@ -59,10 +60,88 @@ def points(value):
     return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
+def game_result_state(status):
+    status = str(status).strip().lower()
+    if status.startswith("final") or status in {"game over", "completed early"}:
+        return "Final"
+    if (status in {"in progress", "in-progress", "live", "halftime", "half time", "intermission"}
+            or re.search(r"\b(?:quarter|qtr|period|half|overtime)\b", status)):
+        return "In Progress"
+    return "Other"
+
+
+def result_score(value):
+    if isinstance(value, bool):
+        return None
+    value = number(value)
+    return int(value) if value is not None and value >= 0 and value.is_integer() else None
+
+
+def card_score_line(row, away, home):
+    state = game_result_state(row.get("Status"))
+    if state == "In Progress":
+        return '<div class="comparison-score">In Progress</div>'
+    if state != "Final":
+        return ""
+    away_score, home_score = result_score(row.get("Away Score")), result_score(row.get("Home Score"))
+    text = (f"Final: {away} {away_score}, {home} {home_score}"
+            if away_score is not None and home_score is not None else "Final score unavailable")
+    return f'<div class="comparison-score">{escape(text)}</div>'
+
+
+def market_cell_result(row, context, quote, market, projection, away, home):
+    """Grade only a frozen pregame projection against its own captured quote."""
+    snapshot = context.get("_snapshot") or {}
+    locked = snapshot.get("snapshot_status", row.get("Snapshot Status")) == "Locked"
+    kickoff = snapshot.get("scheduled_kickoff", row.get("Scheduled Kickoff", row.get("Sort Date")))
+    if not locked or not valid_context(context, kickoff, datetime.now(timezone.utc)):
+        return None
+    final = game_result_state(row.get("Status")) == "Final"
+    if market == "Half":
+        half_settled = final or row.get("First Half Result") in {"Correct", "Missed", "Push"}
+        if not half_settled:
+            return None
+        away_score = result_score(row.get("Away First Half"))
+        home_score = result_score(row.get("Home First Half"))
+        frozen = number(context.get("first_half_margin"))
+        if frozen is None and row.get("Snapshot Status") == "Locked":
+            frozen = number(row.get("First Half Margin"))
+        line = number(quote.get("home_first_half_spread"))
+    else:
+        if not final:
+            return None
+        away_score = result_score(row.get("Away Score"))
+        home_score = result_score(row.get("Home Score"))
+        frozen = number(context.get("model_margin" if market == "Game" else "projected_total"))
+        line = number(quote.get("home_spread" if market == "Game" else "total"))
+    if (projection is None or frozen is None or projection != frozen or line is None
+            or away_score is None or home_score is None or (market == "Total" and line <= 0)):
+        return None
+    difference = projection - line if market == "Total" else projection + line
+    if abs(difference) < 1e-9:
+        return None
+    if market == "Total":
+        selection = f"{'Over' if difference > 0 else 'Under'} {points(line)}"
+        outcome = home_score + away_score - line
+    else:
+        selected_line = line if difference > 0 else -line
+        selection = f"{home if difference > 0 else away} {selected_line:+g}" if line else f"{home if difference > 0 else away} PK"
+        outcome = home_score - away_score + line
+    outcome = outcome if difference > 0 else -outcome
+    result = "Push" if abs(outcome) < 1e-9 else "Win" if outcome > 0 else "Loss"
+    return {"selection": selection, "result": result}
+
+
 def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDGE_ROW):
     contexts = contexts or {}
     baseline = decode_context(contexts.get("Baseline"))
     challenger = decode_context(contexts.get("Challenger"))
+    row = dict(row)
+    snapshot = baseline.get("_snapshot") or {}
+    if game_result_state(row.get("Status")) == "Final" and game_result_state(snapshot.get("status")) == "Final":
+        for display, field in (("Away Score", "away_score"), ("Home Score", "home_score")):
+            if result_score(row.get(display)) is None:
+                row[display] = snapshot.get(field)
     parts = str(row.get("Game", "")).split(" @ ", 1)
     away_name = row.get("Away") or (parts[0] if len(parts) == 2 else "Away")
     home_name = row.get("Home") or (parts[1] if len(parts) == 2 else "Home")
@@ -75,8 +154,10 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     saved = row.get("Stored Challenger")
     saved = saved if isinstance(saved, dict) else {}
     challenger_margin = None
+    challenger_total = None
     if not pending and sport in {"NFL", "CBB"}:
         challenger_margin = number(challenger.get("model_margin"))
+        challenger_total = number(challenger.get("projected_total"))
         if challenger_margin is None:
             if row.get("Challenger Status") == "Tracked":
                 challenger_margin = number(row.get("Challenger Model Margin"))
@@ -96,6 +177,8 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     quotes = [q for q in baseline.get("quotes", []) if isinstance(q, dict)]
     quotes.sort(key=lambda q: str(q.get("book", "")).replace(" ", "").lower() != "draftkings")
     quote = quotes[0] if quotes else {}
+    challenger_quote = next((q for q in challenger.get("quotes", [])
+                             if isinstance(q, dict) and q.get("book") == quote.get("book")), {})
     spread = number(quote.get("home_spread"))
     market_total = number(quote.get("total"))
     market_total = market_total if market_total is not None and market_total > 0 else None
@@ -107,10 +190,12 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     if total is not None and market_total is not None and abs(total - market_total) > 1e-9:
         total_edge = f"{'Over' if total > market_total else 'Under'}<br>{points(market_total)}"
     cells = [
-        ("Market", line(home, spread) if spread is not None else "&mdash;", "&mdash;",
+        ("Market", line(home, spread) if spread is not None else "&mdash;",
+         line(home, number(quote["home_first_half_spread"])) if number(quote.get("home_first_half_spread")) is not None else "&mdash;",
          points(market_total) if market_total is not None else "&mdash;"),
         ("Model", projection(margin), projection(half), points(total) if total is not None else "&mdash;"),
-        ("Challenger", projection(challenger_margin), "&mdash;", "&mdash;"),
+        ("Challenger", projection(challenger_margin), "&mdash;",
+         points(challenger_total) if challenger_total is not None else "&mdash;"),
     ]
     if show_edge:
         cells.append(("Edge", spread_edge, "&mdash;", total_edge))
@@ -122,18 +207,34 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     grade_text = f" ({escape(grade)})" if isinstance(grade, str) and grade in {"A+", "A", "B", "C"} else ""
     winner = "&mdash;" if margin is None else "Even" if margin == 0 else escape(home if margin > 0 else away)
     body = ""
+    grading = {}
+    for label, context, saved_quote, values in (
+            ("Model", baseline, quote, (margin, half, total)),
+            ("Challenger", challenger, challenger_quote, (challenger_margin, None, challenger_total))):
+        for index, (market, value) in enumerate(zip(("Game", "Half", "Total"), values)):
+            grading[label, index] = market_cell_result(row, context, saved_quote, market, value, away, home)
     for label, *values in cells:
         display_label = label
         if label == "Challenger":
             display_label = ('<span class="comparison-label-full">Challenger</span>'
                              '<span class="comparison-label-short" aria-hidden="true">Chall.</span>')
-        body += (f'<tr><th scope="row" aria-label="{label}">{display_label}</th>'
-                 + "".join(f"<td>{value}</td>" for value in values) + "</tr>")
+        body += f'<tr><th scope="row" aria-label="{label}">{display_label}</th>'
+        for index, value in enumerate(values):
+            result = grading.get((label, index))
+            if result:
+                outcome = result["result"]
+                detail = f'{escape(result["selection"])} &middot; {outcome}'
+                body += (f'<td class="comparison-result-{outcome.lower()}" data-result="{outcome}">'
+                         f'{value}<span class="comparison-cell-result">{detail}</span></td>')
+            else:
+                body += f"<td>{value}</td>"
+        body += "</tr>"
     source = ""
     if quote:
         source = f'<div class="comparison-note">{escape(str(quote.get("book", "Stored market")))} | Stored pregame line</div>'
     return f'''<div class="card-comparison">
 <div class="comparison-winner">Projected Winner: <strong>{winner}{grade_text if margin not in (None, 0) else ''}</strong></div>
+{card_score_line(row, away, home)}
 <table aria-label="{escape(sport)} projections and stored market lines">
 <colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup>
 <thead><tr><th scope="col"></th><th scope="col" title="Full-game spread">Game</th><th scope="col" title="First-half spread">Half</th><th scope="col" title="Full-game total">Total</th></tr></thead>

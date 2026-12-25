@@ -376,6 +376,10 @@ st.markdown("""
 }
 .card-comparison tbody th { text-align: left; color: #94a3b8; font-size: 12px; font-weight: 500; }
 .card-comparison tbody td { background: #263449; color: #f8fafc; border-radius: 4px; }
+.card-comparison tbody td.comparison-result-win { background: #14532d; color: #dcfce7; }
+.card-comparison tbody td.comparison-result-loss { background: #7f1d1d; color: #fee2e2; }
+.comparison-cell-result { display: block; margin-top: 6px; font-size: 12px; line-height: 1.4; }
+.comparison-score { margin: -3px 0 12px; color: #e2e8f0; font-size: 14px; }
 .comparison-note { margin-top: 7px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
 .comparison-label-short { display: none; }
 @media (max-width: 480px) {
@@ -4529,61 +4533,7 @@ def render_card_signal_badges(row, sport):
 
 
 def render_nfl_card(row, historical=False):
-    away_team, home_team = split_game_name(row["Game"])
     card_anchor = f"nfl-{game_anchor(row['Game'])}"
-    half_result = ""
-    half_outcome = {"Correct": "Hit", "Missed": "Miss", "Push": "Push"}.get(row.get("First Half Result"))
-    if half_outcome and pd.notna(row.get("Away First Half")) and pd.notna(row.get("Home First Half")):
-        half_score = f"Halftime: {away_team} {int(row['Away First Half'])}, {home_team} {int(row['Home First Half'])}"
-        half_result = render_decision_result(half_score, half_score, half_outcome)
-    side_result = ""
-    scoring_result = ""
-    if not historical and should_show_game_result(row.get("Status")):
-        away_score = row.get("Away Score")
-        home_score = row.get("Home Score")
-        side_outcome = {
-            "Correct": "Hit",
-            "Missed": "Miss",
-            "Push": "Push",
-        }.get(row.get("Side Result"))
-        scoring_outcome = {
-            "Correct": "Hit",
-            "Missed": "Miss",
-            "Push": "Push",
-        }.get(row.get("Scoring Result"))
-
-        if side_outcome and away_score is not None and home_score is not None:
-            final_score = (
-                f"Final: {team_abbreviation(away_team)} {away_score}, "
-                f"{team_abbreviation(home_team)} {home_score}"
-            )
-            side_result = render_decision_result(
-                final_score,
-                final_score,
-                side_outcome,
-            )
-
-        actual_total = row.get("Actual Total")
-        if actual_total is None and away_score is not None and home_score is not None:
-            actual_total = away_score + home_score
-        if scoring_outcome and actual_total is not None:
-            total_result = f"Total: {actual_total}"
-            scoring_result = render_decision_result(
-                total_result,
-                total_result,
-                scoring_outcome,
-            )
-    result_line = ""
-    if historical:
-        result_line = f"""
-        <div class="muted">
-            Final: <strong>{escape(str(row["Away Score"]))}-{escape(str(row["Home Score"]))}</strong>
-            &nbsp; - &nbsp; Winner: <strong>{escape(str(row["Winner Result"]))}</strong>
-            &nbsp; - &nbsp; Scoring: <strong>{escape(str(row["Scoring Result"]))}</strong>
-            &nbsp; - &nbsp; Margin Error: <strong>{escape(str(row["Margin Error"]))}</strong>
-            &nbsp; - &nbsp; Total Error: <strong>{escape(str(row["Total Error"]))}</strong>
-        </div>
-        """
     st.html(f"""
     <div id="{card_anchor}" class="game-card">
         {render_card_signal_badges(row, 'NFL')}
@@ -4592,9 +4542,6 @@ def render_nfl_card(row, historical=False):
         <div class="muted">{escape(format_game_status_line(row))}</div>
 
         {render_game_card_comparison(row, 'NFL')}
-        {render_card_model_results(side_result, scoring_result, half_result)}
-
-        {result_line}
     </div>
     """)
 
@@ -5116,7 +5063,7 @@ def render_wnba_card(row, historical=False):
         else ""
     )
     result_line = ""
-    if historical and sport != "CFB":
+    if historical and sport not in {"NBA", "CBB", "CFB", "WNBA"}:
         result_line = f"""
         <div class="muted">
             Final: <strong>{escape(str(row["Away Score"]))}-{escape(str(row["Home Score"]))}</strong>
@@ -5129,13 +5076,9 @@ def render_wnba_card(row, historical=False):
     side_result = ""
     scoring_result = ""
     early_result = ""
-    if sport == "CFB":
-        side_result, scoring_result, early_result = render_cfb_inline_results(row)
-    model_results = "" if sport == "CFB" else render_wnba_result_strip(row)
+    model_results = "" if sport in {"NBA", "CBB", "CFB", "WNBA"} else render_wnba_result_strip(row)
     if sport in {"NBA", "CBB", "CFB", "WNBA"}:
         decisions = render_game_card_comparison(row, sport)
-        if sport == "CFB":
-            model_results = render_card_model_results(side_result, scoring_result, early_result)
     else:
         decisions = f'''<div class="decision-stack">
             <div class="decision-line decision-first">{escape(side_label)}: {escape(str(row["Side Edge"]))}{side_result}</div>
@@ -8434,7 +8377,14 @@ def render_game_card_comparison(row, sport):
             saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
             for item in saved:
                 if row.get("Game ID") is not None and str(item.get("game_id")) == str(row.get("Game ID")):
-                    contexts[item.get("track", "Baseline")] = item.get("market_context")
+                    contexts[item.get("track", "Baseline")] = {
+                        **decode_context(item.get("market_context")),
+                        "_snapshot": {
+                            key: item.get(key) for key in (
+                                "snapshot_status", "scheduled_kickoff", "status", "away_score", "home_score"
+                            )
+                        },
+                    }
         except (OSError, sqlite3.Error, ValueError):
             pass
     return render_comparison_table(row, sport, contexts)
