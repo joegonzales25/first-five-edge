@@ -5121,6 +5121,7 @@ def render_wnba_card(row, historical=False):
                     f"| {label} | {str(value).replace('|', '/')} |" for label, value in challenger_rows))
             else:
                 st.caption("Awaiting a stored pregame challenger prediction.")
+        if sport in {"NBA", "CBB"}:
             st.markdown("### Last 5 Game Results")
             for side in ("Away", "Home"):
                 if not row.get(f"{side} Last 5 Results"):
@@ -5144,6 +5145,12 @@ def render_wnba_card(row, historical=False):
             ("Projected Total", row["Projected Total"]),
             ("League Total Baseline", row["League Total Baseline"]),
         ]
+        if sport == "NBA":
+            model_detail_rows.extend([
+                ("Away Team History (games)", row.get("Away Prior Games", "Unavailable")),
+                ("Home Team History (games)", row.get("Home Prior Games", "Unavailable")),
+                ("Home Rest Advantage (days)", row.get("Rest Edge", "Unavailable")),
+            ])
         markdown_rows = ["| Metric | Value |", "|---|---|"]
         for metric, value in model_detail_rows:
             safe_metric = str(metric).replace("|", "\\|")

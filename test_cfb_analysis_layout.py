@@ -17,10 +17,11 @@ ROW = {
 
 def render(row):
     tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
-    names = {"render_cfb_analysis", "render_wnba_card", "cfb_availability_notice"}
+    names = {"render_cfb_analysis", "render_wnba_card", "cfb_availability_notice", "render_last_five_results"}
     source = '''
 import streamlit as st
 from html import escape
+get_row_value = lambda row, name, default=None: row.get(name, default)
 game_card_title = lambda row: row["Game"]
 format_local_card_time = lambda row: "Stored kickoff"
 nfl_signal_class = lambda row: "badge-pass"

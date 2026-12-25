@@ -113,6 +113,27 @@ def eastern_game_date(raw_value):
     return game_dt.date()
 
 
+def nba_game_history_entry(game, side):
+    other = "home" if side == "away" else "away"
+    points = pd.to_numeric(game.get(f"{side}_score"), errors="coerce")
+    allowed = pd.to_numeric(game.get(f"{other}_score"), errors="coerce")
+    if (not bool(game.get("completed")) or pd.isna(points) or pd.isna(allowed)
+            or not 0 <= points < float("inf") or not 0 <= allowed < float("inf")
+            or not float(points).is_integer() or not float(allowed).is_integer()
+            or points == allowed):
+        return None
+    neutral = game.get("neutral_site", False)
+    venue = "vs (N)" if pd.notna(neutral) and bool(neutral) else "@" if side == "away" else "vs"
+    return {
+        "Team": game[f"{side}_team"],
+        "Sort Date": game["game_date_dt"].isoformat(),
+        "Date": eastern_game_date(game["game_date_dt"]).strftime("%m/%d"),
+        "Opponent": f"{venue} {game[f'{other}_team']}",
+        "Result": "W" if points > allowed else "L",
+        "Score": f"{int(points)}-{int(allowed)}",
+    }
+
+
 def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None):
     config = NBA_CONFIG
     target_date = slate_date or today or pd.Timestamp.today().date()
@@ -125,6 +146,7 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
         return pd.DataFrame(), {"empty_reason": "no_games"}
 
     states: dict[str, TeamState] = {}
+    recent_results = {}
     league_totals = []
     rows = []
     target_date = pd.Timestamp(target_date).date()
@@ -262,6 +284,8 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
                     "Game": f"{away} @ {home}",
                     "Away": away,
                     "Home": home,
+                    "Away Last 5 Results": list(recent_results.get(away, {}).values())[-5:][::-1],
+                    "Home Last 5 Results": list(recent_results.get(home, {}).values())[-5:][::-1],
                     "Away Score": int(away_score)
                     if completed and pd.notna(away_score)
                     else None,
@@ -294,6 +318,10 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
             )
 
         if completed and pd.notna(away_score) and pd.notna(home_score):
+            for side in ("away", "home"):
+                entry = nba_game_history_entry(game, side)
+                if entry is not None:
+                    recent_results.setdefault(game[f"{side}_team"], {})[str(game["game_id"])] = entry
             update_team(states, away, int(away_score), int(home_score))
             update_team(states, home, int(home_score), int(away_score))
             league_totals.append(int(away_score) + int(home_score))
