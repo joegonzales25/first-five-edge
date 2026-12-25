@@ -124,7 +124,7 @@ game_anchor = lambda game: "game"
 nfl_signal_class = lambda row: "badge-pass"
 format_game_status_line = lambda row: "Scheduled"
 should_show_game_result = lambda status: False
-render_nfl_key_factor_panel = lambda *args: ""
+render_nfl_key_factor_panel = lambda *args: '<div class="edge-factor-panel">Stored NFL key factors</div>'
 render_nfl_analysis = lambda *args, **kwargs: None
 load_sport_market_history = lambda *args: []
 '''
@@ -134,6 +134,9 @@ load_sport_market_history = lambda *args: []
         app = AppTest.from_string(source).run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.expander), 1)
+        self.assertNotIn("Stored NFL key factors", app.get("html")[0].proto.body)
+        self.assertIn("Stored NFL key factors", app.expander[0].get("html")[0].proto.body)
+        self.assertIn("analysis-key-factors", app.expander[0].get("html")[0].proto.body)
 
 
 if __name__ == "__main__":

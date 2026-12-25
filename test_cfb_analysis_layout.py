@@ -31,7 +31,7 @@ nfl_signal_class = lambda row: "badge-pass"
 mls_signal_segment = lambda *args: "Pass"
 render_cfb_inline_results = lambda row: ("", "", "")
 render_wnba_result_strip = lambda row: ""
-render_wnba_key_factors = lambda row: ""
+render_wnba_key_factors = lambda row: '<div class="key-factors">Stored card key factors</div>'
 market_discovery_labels = lambda row: []
 def render_cfb_market_comparison(row):
     st.markdown("### Model vs Market")
@@ -51,6 +51,22 @@ def render_nfl_pregame_comparison(row):
 
 
 class CFBAnalysisLayoutTests(unittest.TestCase):
+    def test_card_key_factors_are_inside_analysis_above_subexpanders(self):
+        for sport in ("NBA", "CBB", "CFB", "WNBA"):
+            with self.subTest(sport=sport):
+                app = render({**ROW, "Sport": sport})
+                self.assertFalse(app.exception)
+                html = app.get("html")
+                self.assertNotIn("Stored card key factors", html[0].proto.body)
+                inner = app.expander[0].get("html")
+                self.assertIn("Stored card key factors", inner[0].proto.body)
+                children = list(app.expander[0].children.values())
+                self.assertEqual(children[0].type, "html")
+                if sport in {"NBA", "CFB"}:
+                    self.assertEqual([child.type for child in children[:3]],
+                                     ["html", "expander", "expander"])
+                self.assertEqual(sum("Stored card key factors" in x.proto.body for x in html), 1)
+
     def test_cfb_card_has_two_collapsed_groups_inside_existing_analysis(self):
         app = render(ROW)
         self.assertFalse(app.exception)

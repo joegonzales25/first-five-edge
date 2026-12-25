@@ -385,6 +385,7 @@ st.markdown("""
 .compact-card-results { margin: 8px 0; color: #e2e8f0; font-size: 14px; }
 .compact-card-results:empty { display: none; }
 .game-card > .edge-factor-panel { display: block; }
+.analysis-key-factors .edge-factor-panel { display: block; }
 .decision-stack {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4584,13 +4585,13 @@ def render_nfl_card(row, historical=False):
 
         {render_game_card_comparison(row, 'NFL')}
         {render_card_model_results(side_result, scoring_result, half_result)}
-        {render_nfl_key_factor_panel(row, 'first')}
 
         {result_line}
     </div>
     """)
 
     with st.expander(f"\U0001f50d Analysis: {row['Game']}"):
+        st.html(f'<div class="analysis-key-factors">{render_nfl_key_factor_panel(row, "first")}</div>')
         render_nfl_analysis(row, historical=historical)
 
 
@@ -5148,13 +5149,15 @@ def render_wnba_card(row, historical=False):
 
         {model_results}
 
-        {render_wnba_key_factors(row)}
+        {render_wnba_key_factors(row) if sport not in {"NBA", "CBB", "CFB", "WNBA"} else ""}
 
         {result_line}
     </div>
     """)
 
     with st.expander(f"Analysis: {title}"):
+        if sport in {"NBA", "CBB", "CFB", "WNBA"}:
+            st.html(render_wnba_key_factors(row))
         if sport == "CFB":
             render_cfb_analysis(row)
             return
