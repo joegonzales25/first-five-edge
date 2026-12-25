@@ -75,6 +75,19 @@ class NBAAnalysisTests(unittest.TestCase):
                "Away Prior Games": 12, "Home Prior Games": 11, "Rest Edge": 1}
         app = render(row)
         self.assertFalse(app.exception)
+        self.assertEqual([e.label for e in app.expander], [
+            "Analysis: Iowa @ Tennessee", "Team & Matchup", "Model & Market",
+        ])
+        self.assertTrue(all(not e.proto.expanded for e in app.expander))
+        team = "\n".join(x.value for x in app.expander[1].markdown)
+        model = "\n".join(x.value for x in app.expander[2].markdown)
+        self.assertIn("Last 5 Game Results", team)
+        self.assertIn("Home Rest Advantage (days)", team)
+        self.assertNotIn("Model Detail", team)
+        self.assertIn("Other Sport Market", model)
+        self.assertIn("Stored factor", model)
+        self.assertIn("Model Detail", model)
+        self.assertNotIn("Last 5 Game Results", model)
         headings = "\n".join(x.value for x in app.markdown)
         for label in ("Last 5 Game Results", "Key Factors", "Model Detail", "Home Rest Advantage (days)"):
             self.assertIn(label, headings)
@@ -85,6 +98,17 @@ class NBAAnalysisTests(unittest.TestCase):
         self.assertIn("last-five-table", html)
         self.assertIn("result-win", html)
         self.assertIn("110-100", html)
+
+    def test_grouped_analysis_handles_missing_history_and_final_results(self):
+        app = render({**ROW, "Sport": "NBA", "Status": "Final",
+                      "Side Result": "Correct", "Scoring Result": "Missed"})
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.expander), 3)
+        self.assertEqual(len(app.expander[1].caption), 2)
+        self.assertIn("Unavailable", "\n".join(x.value for x in app.expander[1].markdown))
+        model = "\n".join(x.value for x in app.expander[2].markdown)
+        self.assertIn("Side Edge Result | Correct", model)
+        self.assertIn("Scoring Environment Result | Missed", model)
 
 
 if __name__ == "__main__":

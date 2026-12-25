@@ -17,7 +17,7 @@ ROW = {
 
 def render(row):
     tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
-    names = {"render_cfb_analysis", "render_wnba_card", "cfb_availability_notice", "render_last_five_results"}
+    names = {"render_cfb_analysis", "render_nba_analysis", "render_wnba_card", "cfb_availability_notice", "render_last_five_results"}
     source = '''
 import streamlit as st
 from html import escape
@@ -82,12 +82,11 @@ class CFBAnalysisLayoutTests(unittest.TestCase):
         self.assertIn("Full Game Edge Result | Correct", model)
         self.assertIn("Scoring Environment Result | Missed", model)
 
-    def test_nba_keeps_shared_card_layout_without_cfb_subexpanders(self):
-        app = render({**ROW, "Sport": "NBA"})
+    def test_other_sports_keep_shared_card_layout_without_subexpanders(self):
+        app = render({**ROW, "Sport": "WNBA"})
         self.assertFalse(app.exception)
         self.assertEqual([e.label for e in app.expander], ["Analysis: Iowa @ Tennessee"])
         text = "\n".join(x.value for x in app.markdown)
-        self.assertIn("Other Sport Market", text)
         self.assertIn("Stored factor", text)
         self.assertIn("Model Detail", text)
 

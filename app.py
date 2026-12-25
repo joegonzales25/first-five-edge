@@ -4994,6 +4994,50 @@ def render_cfb_analysis(row):
         ))
 
 
+def render_nba_analysis(row):
+    with st.expander("Team & Matchup", expanded=False):
+        st.markdown("### Team History & Rest")
+        st.markdown(
+            "| Metric | Value |\n|---|---|\n"
+            f"| Away Team History (games) | {row.get('Away Prior Games', 'Unavailable')} |\n"
+            f"| Home Team History (games) | {row.get('Home Prior Games', 'Unavailable')} |\n"
+            f"| Home Rest Advantage (days) | {row.get('Rest Edge', 'Unavailable')} |"
+        )
+        st.markdown("### Last 5 Game Results")
+        for side in ("Away", "Home"):
+            if not row.get(f"{side} Last 5 Results"):
+                st.caption(f"{row[side]}: no recent completed games available.")
+        st.html(render_last_five_results(row))
+
+    with st.expander("Model & Market", expanded=False):
+        render_sport_market_comparison(row, "NBA")
+        discovery_labels = market_discovery_labels(row)
+        if discovery_labels:
+            st.markdown("### Discovery Signals")
+            for label in discovery_labels:
+                st.markdown(f"- {label}")
+        st.markdown("### Key Factors")
+        for factor in row["Key Factors List"]:
+            st.markdown(f"- {factor}")
+        st.markdown("### Model Detail")
+        rows = [
+            ("Side Edge", row["Side Edge"]),
+            ("Side Edge Result", row.get("Side Result", row.get("Winner Result", "Pending"))),
+            ("Scoring Environment", row["Scoring Edge"]),
+            ("Scoring Environment Result", row.get("Scoring Result", "Pending")),
+            ("First Half", row["Early Edge"]),
+            ("Edge Score", row["Edge Score"]),
+            ("Confidence", row["Confidence"]),
+            ("Model Margin", row["Model Margin"]),
+            ("Projected Total", row["Projected Total"]),
+            ("League Total Baseline", row["League Total Baseline"]),
+        ]
+        st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
+            "| " + str(label).replace("|", "\\|") + " | "
+            + str(value).replace("|", "\\|") + " |" for label, value in rows
+        ))
+
+
 def render_wnba_card(row, historical=False):
     sport = row.get("Sport")
     title = game_card_title(row)
@@ -5094,7 +5138,10 @@ def render_wnba_card(row, historical=False):
         if sport == "CFB":
             render_cfb_analysis(row)
             return
-        if sport in {"NBA", "CBB"}:
+        if sport == "NBA":
+            render_nba_analysis(row)
+            return
+        if sport == "CBB":
             render_sport_market_comparison(row, sport)
         discovery_labels = market_discovery_labels(row)
         if discovery_labels:
@@ -5121,7 +5168,7 @@ def render_wnba_card(row, historical=False):
                     f"| {label} | {str(value).replace('|', '/')} |" for label, value in challenger_rows))
             else:
                 st.caption("Awaiting a stored pregame challenger prediction.")
-        if sport in {"NBA", "CBB"}:
+        if sport == "CBB":
             st.markdown("### Last 5 Game Results")
             for side in ("Away", "Home"):
                 if not row.get(f"{side} Last 5 Results"):
@@ -5145,12 +5192,6 @@ def render_wnba_card(row, historical=False):
             ("Projected Total", row["Projected Total"]),
             ("League Total Baseline", row["League Total Baseline"]),
         ]
-        if sport == "NBA":
-            model_detail_rows.extend([
-                ("Away Team History (games)", row.get("Away Prior Games", "Unavailable")),
-                ("Home Team History (games)", row.get("Home Prior Games", "Unavailable")),
-                ("Home Rest Advantage (days)", row.get("Rest Edge", "Unavailable")),
-            ])
         markdown_rows = ["| Metric | Value |", "|---|---|"]
         for metric, value in model_detail_rows:
             safe_metric = str(metric).replace("|", "\\|")
