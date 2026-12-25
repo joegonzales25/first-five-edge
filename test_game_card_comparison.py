@@ -1,0 +1,112 @@
+import ast
+from pathlib import Path
+import unittest
+
+from game_card_comparison import render_comparison_table, team_label
+
+
+ROW = {"Game": "Iowa @ Tennessee", "Away": "Iowa", "Home": "Tennessee",
+       "Model Margin": 2.29, "Projected Total": 40.5, "Confidence": "C"}
+CONTEXT = {"model_margin": 2.29, "projected_total": 40.5,
+           "quotes": [{"book": "DraftKings", "home_spread": -4, "total": 36.5}]}
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_market_and_model_are_separate_from_winner(self):
+        html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})
+        for text in ("Projected Winner: <strong>TENN</strong>", "IOWA<br>+4", "Over<br>36.5",
+                     "TENN<br>by 2.29", "Challenger", "Game</th>", "Half</th>", "Total</th>"):
+            self.assertIn(text, html)
+        self.assertNotIn("(C)", html)
+
+    def test_winner_grade_not_market_grade(self):
+        html = render_comparison_table({**ROW, "Side Confidence": "B"}, "CFB", {"Baseline": CONTEXT})
+        self.assertIn("TENN (B)</strong>", html)
+        self.assertNotIn("+4 (B)", html)
+
+    def test_nfl_half_only_and_challenger_total_missing(self):
+        row = {**ROW, "First Half Margin": -1.5, "Challenger Status": "Tracked",
+               "Challenger Model Margin": -3, "Challenger Projected Total": 90}
+        nfl = render_comparison_table(row, "NFL")
+        self.assertIn("IOWA<br>by 1.5", nfl)
+        self.assertIn('</th><td>IOWA<br>by 3</td><td>&mdash;</td><td>&mdash;</td>', nfl)
+        self.assertNotIn("IOWA<br>by 1.5", render_comparison_table(row, "CFB"))
+
+    def test_missing_is_not_zero(self):
+        html = render_comparison_table({"Game": "BUF @ LA"}, "NFL")
+        self.assertNotIn("by 0", html)
+        self.assertIn("Projected Winner: <strong>&mdash;</strong>", html)
+
+    def test_zero_is_valid_and_equal_projection_has_no_edge(self):
+        html = render_comparison_table({**ROW, "Model Margin": 0}, "NFL", {
+            "Baseline": {"quotes": [{"home_spread": 0, "total": 40.5}]}})
+        self.assertIn("Even", html)
+        self.assertIn("TENN<br>PK", html)
+        self.assertIn('aria-label="Edge">Edge</th><td>&mdash;</td>', html)
+
+    def test_schedule_only_hides_all_projections(self):
+        html = render_comparison_table({**ROW, "Snapshot Status": "Schedule Only"}, "NFL", {"Baseline": CONTEXT})
+        self.assertNotIn("by 2.29", html)
+        self.assertNotIn("Over<br>", html)
+
+    def test_snapshot_projection_is_used_consistently(self):
+        html = render_comparison_table({**ROW, "Model Margin": 20}, "NFL", {"Baseline": CONTEXT})
+        self.assertIn("by 2.29", html)
+        self.assertIn("IOWA<br>+4", html)
+        self.assertNotIn("(C)", html)
+
+    def test_sports_and_abbreviations(self):
+        self.assertEqual(team_label("Los Angeles Lakers"), "LAL")
+        self.assertEqual(team_label("Georgetown Hoyas", "GTWN"), "GTWN")
+        for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):
+            self.assertIn("card-comparison", render_comparison_table(ROW, sport))
+
+    def test_cbb_stored_challenger(self):
+        html = render_comparison_table({**ROW, "Stored Challenger": {
+            "challenger_status": "Tracked", "challenger_model_margin": -5}}, "CBB")
+        self.assertIn("IOWA<br>by 5", html)
+
+    def test_escape_untrusted_team_and_book(self):
+        html = render_comparison_table({**ROW, "Home Abbreviation": "<img>"}, "CFB", {
+            "Baseline": {**CONTEXT, "quotes": [{"book": "<script>", "home_spread": -4}]}})
+        self.assertNotIn("<img>", html)
+        self.assertNotIn("<script>", html)
+
+    def test_card_wiring_scoped_to_requested_sports(self):
+        tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
+        source = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef)}
+        self.assertIn("render_game_card_comparison(row, 'NFL')", source["render_nfl_card"])
+        self.assertNotIn("decision-stack", source["render_nfl_card"])
+        self.assertIn("{'NBA', 'CBB', 'CFB', 'WNBA'}", source["render_wnba_card"])
+
+    def test_nfl_card_renders_with_real_comparison_adapter(self):
+        from streamlit.testing.v1 import AppTest
+        tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
+        names = {"render_nfl_card", "render_game_card_comparison", "render_card_model_results"}
+        source = '''
+import streamlit as st
+import pandas as pd
+import sqlite3
+from html import escape
+from game_card_comparison import render_comparison_table
+MODEL_BASELINES = {"NFL": "1.0.0"}
+MARKET_RELEASES = {"NFL": "1.2.0-test"}
+split_game_name = lambda game: game.split(" @ ")
+game_anchor = lambda game: "game"
+nfl_signal_class = lambda row: "badge-pass"
+format_game_status_line = lambda row: "Scheduled"
+should_show_game_result = lambda status: False
+render_nfl_key_factor_panel = lambda *args: ""
+render_nfl_analysis = lambda *args, **kwargs: None
+load_sport_market_history = lambda *args: []
+'''
+        source += "\n\n".join(ast.unparse(n) for n in tree.body
+                                if isinstance(n, ast.FunctionDef) and n.name in names)
+        source += f'\nrender_nfl_card({{**{ROW!r}, "Model Signal":"Watch", "Edge Score":60, "Status":"Scheduled"}})'
+        app = AppTest.from_string(source).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.expander), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

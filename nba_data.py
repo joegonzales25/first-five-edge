@@ -100,6 +100,8 @@ def normalize_nba_events(events: list[dict]) -> pd.DataFrame:
                 "game_date": event.get("date"),
                 "away_team": team_label(away),
                 "home_team": team_label(home),
+                "away_abbreviation": (away.get("team") or {}).get("abbreviation"),
+                "home_abbreviation": (home.get("team") or {}).get("abbreviation"),
                 "away_score": parse_score(away),
                 "home_score": parse_score(home),
                 "completed": bool(status_type.get("completed")),

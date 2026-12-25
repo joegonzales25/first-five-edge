@@ -9,6 +9,7 @@ import re
 import sqlite3
 from zoneinfo import ZoneInfo
 from mlb_agent import get_today_games, team_abbreviation
+from game_card_comparison import render_comparison_table
 from nfl_agent import (
     build_current_slate,
     build_historical_lab,
@@ -357,6 +358,25 @@ st.markdown("""
 .key-factors {
     margin: 0 0 12px 0;
 }
+.card-comparison { margin: 16px 0; color: #f8fafc; }
+.comparison-winner { margin-bottom: 10px; font-size: 16px; }
+.card-comparison table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+.card-comparison th, .card-comparison td {
+    padding: 9px 4px; border: 1px solid #475569; text-align: center;
+    color: #f8fafc; background: #152331; overflow-wrap: anywhere; letter-spacing: 0;
+}
+.card-comparison thead th { background: #0f5261; font-weight: 700; }
+.card-comparison tbody th { text-align: left; font-weight: 600; }
+.card-comparison tbody tr:last-child td { color: #99f6e4; font-weight: 700; }
+.comparison-note { margin-top: 7px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
+.comparison-label-short { display: none; }
+@media (max-width: 480px) {
+    .comparison-label-full { display: none; }
+    .comparison-label-short { display: inline; }
+}
+.compact-card-results { margin: 8px 0; color: #e2e8f0; font-size: 14px; }
+.compact-card-results:empty { display: none; }
+.game-card > .edge-factor-panel { display: block; }
 .decision-stack {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4492,11 +4512,6 @@ def render_nfl_card(row, historical=False):
     displayed_signal = "Schedule" if schedule_only else row["Model Signal"]
     displayed_score = "N/A" if schedule_only else row["Edge Score"]
     displayed_confidence = "N/A" if schedule_only else row["Confidence"]
-    displayed_side = "Model Pending" if schedule_only else row["Side Edge"]
-    displayed_scoring = (
-        "Model Pending" if schedule_only else row["Scoring Edge"]
-    )
-    displayed_early = "Not Available" if schedule_only else row["Early Edge"]
     half_result = ""
     half_outcome = {"Correct": "Hit", "Missed": "Miss", "Push": "Push"}.get(row.get("First Half Result"))
     if half_outcome and pd.notna(row.get("Away First Half")) and pd.notna(row.get("Home First Half")):
@@ -4559,17 +4574,9 @@ def render_nfl_card(row, historical=False):
         <div class="game-title">{escape(str(row["Game"]))}</div>
         <div class="muted">{escape(format_game_status_line(row))}</div>
 
-        <input class="edge-view-control edge-view-first" type="radio" name="{card_anchor}-edge-view" id="{card_anchor}-side" checked>
-        <input class="edge-view-control edge-view-f5" type="radio" name="{card_anchor}-edge-view" id="{card_anchor}-scoring">
-        <input class="edge-view-control edge-view-full" type="radio" name="{card_anchor}-edge-view" id="{card_anchor}-early">
-
-        <div class="decision-stack">
-            <label class="decision-line decision-first" for="{card_anchor}-side">Side Edge: {escape(str(displayed_side))}{side_result}</label>
-            <label class="decision-line decision-f5" for="{card_anchor}-scoring">Scoring Environment: {escape(str(displayed_scoring))}{scoring_result}</label>
-            <label class="decision-line decision-full" for="{card_anchor}-early">First Half: {escape(str(displayed_early))}{half_result}</label>
-        </div>
-
-        {render_nfl_key_factor_panels(row)}
+        {render_game_card_comparison(row, 'NFL')}
+        {render_card_model_results(side_result, scoring_result, half_result)}
+        {render_nfl_key_factor_panel(row, 'first')}
 
         {result_line}
     </div>
@@ -5108,6 +5115,16 @@ def render_wnba_card(row, historical=False):
     if sport == "CFB":
         side_result, scoring_result, early_result = render_cfb_inline_results(row)
     model_results = "" if sport == "CFB" else render_wnba_result_strip(row)
+    if sport in {"NBA", "CBB", "CFB", "WNBA"}:
+        decisions = render_game_card_comparison(row, sport)
+        if sport == "CFB":
+            model_results = render_card_model_results(side_result, scoring_result, early_result)
+    else:
+        decisions = f'''<div class="decision-stack">
+            <div class="decision-line decision-first">{escape(side_label)}: {escape(str(row["Side Edge"]))}{side_result}</div>
+            <div class="decision-line decision-f5">{escape(scoring_label)}: {escape(str(row["Scoring Edge"]))}{scoring_result}</div>
+            <div class="decision-line decision-full">{escape(half_label)}: {escape(str(row["Early Edge"]))}{early_result}</div>
+            {extra_decisions}</div>'''
 
     st.html(f"""
     <div class="game-card">
@@ -5119,12 +5136,7 @@ def render_wnba_card(row, historical=False):
         <div class="muted">{lock_marker}{escape(str(game_time_display))} - {escape(str(row["Status"]))}</div>
         {cfb_availability_notice(row)}
 
-        <div class="decision-stack">
-            <div class="decision-line decision-first">{escape(side_label)}: {escape(str(row["Side Edge"]))}{side_result}</div>
-            <div class="decision-line decision-f5">{escape(scoring_label)}: {escape(str(row["Scoring Edge"]))}{scoring_result}</div>
-            <div class="decision-line decision-full">{escape(half_label)}: {escape(str(row["Early Edge"]))}{early_result}</div>
-            {extra_decisions}
-        </div>
+        {decisions}
 
         {model_results}
 
@@ -8388,6 +8400,29 @@ def load_sport_market_history(sport, model_version, market_version):
     return load_market_snapshots(sport, model_version, market_version)
 
 
+def render_card_model_results(side, scoring, half):
+    return "".join(
+        f'<div class="compact-card-results">{label}: {result}</div>'
+        for label, result in (("Winner result", side), ("Internal scoring result", scoring),
+                              ("Halftime leader result", half)) if result
+    )
+
+
+def render_game_card_comparison(row, sport):
+    contexts = {}
+    if sport == "CFB":
+        contexts["Baseline"] = row.get("Market Context")
+    elif sport in {"NFL", "NBA", "CBB"}:
+        try:
+            saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
+            for item in saved:
+                if row.get("Game ID") is not None and str(item.get("game_id")) == str(row.get("Game ID")):
+                    contexts[item.get("track", "Baseline")] = item.get("market_context")
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+    return render_comparison_table(row, sport, contexts)
+
+
 def render_sport_market_comparison(row, sport):
     try:
         saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
@@ -8892,6 +8927,7 @@ def enrich_cfb_filter_metadata(slate, metadata):
         for display, field in {
             "Away Conference": "away_conference", "Home Conference": "home_conference",
             "Away Rank": "away_rank", "Home Rank": "home_rank",
+            "Away Abbreviation": "away_abbreviation", "Home Abbreviation": "home_abbreviation",
         }.items():
             current = game.get(display)
             if current is None or pd.isna(current) or current == "":

@@ -292,6 +292,8 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None,
                     "Game": f"{away} @ {home}",
                     "Away": away,
                     "Home": home,
+                    "Away Abbreviation": game.get("away_abbreviation"),
+                    "Home Abbreviation": game.get("home_abbreviation"),
                     "Away Score": int(away_score)
                     if completed and pd.notna(away_score)
                     else None,

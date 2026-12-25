@@ -284,6 +284,8 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
                     "Game": f"{away} @ {home}",
                     "Away": away,
                     "Home": home,
+                    "Away Abbreviation": game.get("away_abbreviation"),
+                    "Home Abbreviation": game.get("home_abbreviation"),
                     "Away Last 5 Results": list(recent_results.get(away, {}).values())[-5:][::-1],
                     "Home Last 5 Results": list(recent_results.get(home, {}).values())[-5:][::-1],
                     "Away Score": int(away_score)

@@ -21,6 +21,9 @@ def render(row):
     source = '''
 import streamlit as st
 from html import escape
+from game_card_comparison import render_comparison_table
+render_game_card_comparison = lambda row, sport: render_comparison_table(row, sport)
+render_card_model_results = lambda *args: ""
 get_row_value = lambda row, name, default=None: row.get(name, default)
 game_card_title = lambda row: row["Game"]
 format_local_card_time = lambda row: "Stored kickoff"
