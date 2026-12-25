@@ -1,10 +1,13 @@
 import os
+import math
+import numbers
 import sqlite3
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
 
 from history_backend_config import resolve_history_backend
 from market_forward import init_market_db, persist_market_row, reconcile_market_results
@@ -150,10 +153,10 @@ def utc_now():
 
 
 def safe_int(value):
-    if value is None or value == "":
+    if value is None:
         return None
     try:
-        if pd.isna(value):
+        if pd.isna(value) or value == "":
             return None
         return int(value)
     except Exception:
@@ -161,14 +164,37 @@ def safe_int(value):
 
 
 def safe_float(value):
-    if value is None or value == "":
+    if value is None:
+        return None
+    try:
+        if pd.isna(value) or value == "":
+            return None
+        number = float(value)
+        return number if math.isfinite(number) else None
+    except Exception:
+        return None
+
+
+def db_value(value):
+    if value is None:
         return None
     try:
         if pd.isna(value):
             return None
-        return float(value)
-    except Exception:
-        return None
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, numbers.Real):
+        number = float(value)
+        if not math.isfinite(number):
+            return None
+        return int(value) if isinstance(value, numbers.Integral) else number
+    return value
+
+
+def db_values(values):
+    return [db_value(value) for value in values]
 
 
 def is_final(row):
@@ -181,6 +207,7 @@ def is_snapshot_eligible(row):
 
 
 def is_pregame_status(status):
+    status = db_value(status)
     return str(status or "").strip().lower() in [
         "",
         "scheduled",
@@ -277,7 +304,7 @@ def insert_prediction(connection, row_values):
         INSERT INTO nba_model_history ({", ".join(columns)})
         VALUES ({placeholders})
         """,
-        [row_values[column] for column in columns],
+        db_values(row_values[column] for column in columns),
     )
 
 
@@ -309,7 +336,7 @@ def update_result(connection, game_id, market_version, model_version, values):
           AND market_version = ?
           AND model_version = ?
         """,
-        (
+        db_values((
             values["status"],
             values["away_score"],
             values["home_score"],
@@ -327,7 +354,7 @@ def update_result(connection, game_id, market_version, model_version, values):
             str(game_id),
             market_version,
             model_version,
-        ),
+        )),
     )
 
 
