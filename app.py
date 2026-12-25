@@ -379,7 +379,6 @@ st.markdown("""
 .card-comparison tbody td { background: #263449; color: #f8fafc; border-radius: 4px; }
 .card-comparison tbody td.comparison-result-win { background: #14532d; color: #dcfce7; }
 .card-comparison tbody td.comparison-result-loss { background: #7f1d1d; color: #fee2e2; }
-.comparison-cell-result { display: block; margin-top: 6px; font-size: 12px; line-height: 1.4; }
 .comparison-score { margin: -3px 0 12px; color: #e2e8f0; font-size: 14px; }
 .comparison-note { margin-top: 7px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
 .comparison-label-short { display: none; }

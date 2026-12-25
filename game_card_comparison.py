@@ -1,6 +1,6 @@
 """Display-only projections and stored sportsbook comparisons for game cards."""
 
-from html import escape
+from html import escape, unescape
 from datetime import datetime, timezone
 import re
 
@@ -233,8 +233,11 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
             if result:
                 outcome = result["result"]
                 detail = f'{escape(result["selection"])} &middot; {outcome}'
-                body += (f'<td class="comparison-result-{outcome.lower()}" data-result="{outcome}">'
-                         f'{value}<span class="comparison-cell-result">{detail}</span></td>')
+                projection_text = unescape(value.replace("<br>", " "))
+                accessible = escape(f'{label} {("Game", "Half", "Total")[index]} projection: '
+                                    f'{projection_text}. {result["selection"]}: {outcome}')
+                body += (f'<td class="comparison-result-{outcome.lower()}" title="{detail}" '
+                         f'aria-label="{accessible}" data-result="{outcome}">{value}</td>')
             else:
                 body += f"<td>{value}</td>"
         body += "</tr>"

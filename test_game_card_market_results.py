@@ -1,6 +1,7 @@
 from copy import deepcopy
 import ast
 from pathlib import Path
+from html.parser import HTMLParser
 import re
 import sqlite3
 import unittest
@@ -28,6 +29,39 @@ def grade(row=ROW, context=CONTEXT, market="Game", projection=-1.55, quote=None)
 
 
 class MarketCellResultsTests(unittest.TestCase):
+    def test_colored_cells_show_only_projection_and_keep_accessible_results(self):
+        class Cells(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.current = None
+                self.cells = []
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "td" and attrs.get("data-result"):
+                    self.current = {"attrs": attrs, "text": ""}
+                elif tag == "br" and self.current is not None:
+                    self.current["text"] += " "
+
+            def handle_data(self, data):
+                if self.current is not None:
+                    self.current["text"] += data
+
+            def handle_endtag(self, tag):
+                if tag == "td" and self.current is not None:
+                    self.cells.append(self.current)
+                    self.current = None
+
+        for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):
+            with self.subTest(sport=sport):
+                html = render_comparison_table(ROW, sport, {"Baseline": CONTEXT})
+                parser = Cells()
+                parser.feed(html)
+                self.assertEqual([cell["text"] for cell in parser.cells], ["BUF by 1.55", "46.89"])
+                self.assertTrue(all(cell["attrs"]["title"] and cell["attrs"]["aria-label"] for cell in parser.cells))
+                self.assertNotIn("comparison-cell-result", html)
+                self.assertIn("DEN +3: Win", parser.cells[0]["attrs"]["aria-label"])
+
     def test_cover_not_outright_winner_and_separate_challenger(self):
         challenger = {**deepcopy(CONTEXT), "model_margin": -5.4, "projected_total": None}
         html = render_comparison_table(ROW, "NFL", {"Baseline": CONTEXT, "Challenger": challenger})
@@ -126,7 +160,7 @@ class MarketCellResultsTests(unittest.TestCase):
     def test_challenger_total_requires_its_own_frozen_projection(self):
         challenger = {**CONTEXT, "model_margin": -5.4, "projected_total": 60}
         html = render_comparison_table(ROW, "CBB", {"Baseline": CONTEXT, "Challenger": challenger})
-        self.assertIn('data-result="Loss">60<span', html)
+        self.assertIn('data-result="Loss">60</td>', html)
         self.assertIn("Over 53.5 &middot; Loss", html)
 
     def test_missing_first_half_market_stays_neutral(self):
