@@ -26,10 +26,19 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn(".card-comparison tbody tr:not(:last-child)", source)
         self.assertIn(".card-comparison tbody tr:nth-child(even):not(:last-child)", source)
         self.assertIn("background: rgba(255, 255, 255, 0.035)", source)
-        self.assertIn(".card-comparison tbody tr:last-child { border-bottom: 1px solid #5eead4; }", source)
+        self.assertIn(".card-comparison tbody tr:last-child td { border-bottom: 1px solid #5eead4; }", source)
         labels = re.search(r"\.card-comparison tbody th\s*\{([^}]+)\}", source).group(1)
         self.assertIn("font-size: 12px", labels)
         self.assertIn("color: #94a3b8", labels)
+
+    def test_light_data_cells_keep_titles_muted_and_edge_readable(self):
+        source = Path("app.py").read_text(encoding="utf-8-sig")
+        data = re.search(r"\.card-comparison tbody td\s*\{([^}]+)\}", source).group(1)
+        self.assertIn("background: #eef2f4", data)
+        self.assertIn("color: #17212b", data)
+        self.assertIn("border-radius: 4px", data)
+        self.assertIn("border-spacing: 4px 6px", source)
+        self.assertIn(".card-comparison tbody tr:last-child td { color: #0f665e; }", source)
 
     def test_market_and_model_are_separate_from_winner(self):
         html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})
