@@ -13,17 +13,23 @@ CONTEXT = {"model_margin": 2.29, "projected_total": 40.5,
 
 
 class ComparisonTests(unittest.TestCase):
-    def test_scoreboard_style_has_only_horizontal_separators(self):
+    def test_open_comparison_style_has_whitespace_striping_and_edge_accent(self):
         source = Path("app.py").read_text(encoding="utf-8-sig")
         cells = re.search(r"\.card-comparison th, \.card-comparison td\s*\{([^}]+)\}", source).group(1)
         header = re.search(r"\.card-comparison thead th\s*\{([^}]+)\}", source).group(1)
         self.assertIn("border: 0", cells)
         self.assertIn("background: transparent", cells)
-        self.assertIn("padding: 8px 4px", cells)
+        self.assertIn("padding: 11px 4px", cells)
         self.assertIn("font-size: 12px", header)
         self.assertIn("color: #94a3b8", header)
         self.assertNotIn("background:", header)
-        self.assertIn(".card-comparison tbody tr:not(:last-child)", source)
+        self.assertNotIn(".card-comparison tbody tr:not(:last-child)", source)
+        self.assertIn(".card-comparison tbody tr:nth-child(even):not(:last-child)", source)
+        self.assertIn("background: rgba(255, 255, 255, 0.035)", source)
+        self.assertIn(".card-comparison tbody tr:last-child { border-bottom: 1px solid #5eead4; }", source)
+        labels = re.search(r"\.card-comparison tbody th\s*\{([^}]+)\}", source).group(1)
+        self.assertIn("font-size: 12px", labels)
+        self.assertIn("color: #94a3b8", labels)
 
     def test_market_and_model_are_separate_from_winner(self):
         html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})
