@@ -37,7 +37,10 @@ def render_cfb_market_comparison(row):
     st.markdown("### Model vs Market")
     st.caption("No pregame market quote captured.")
 def render_sport_market_comparison(row, sport):
-    st.markdown("### Other Sport Market")
+    if sport == "CFB":
+        render_cfb_market_comparison(row)
+    else:
+        st.markdown("### Other Sport Market")
 def render_nfl_pregame_comparison(row):
     st.markdown("### Pregame Team Comparison")
     st.markdown("### Offense")

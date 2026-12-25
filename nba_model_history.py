@@ -8,6 +8,7 @@ import pandas as pd
 
 from history_backend_config import resolve_history_backend
 from market_forward import init_market_db, persist_market_row, reconcile_market_results
+from challenger_totals import record_total_predictions
 
 
 DB_PATH = Path(
@@ -397,6 +398,7 @@ def record_nba_history(
             counts["updated"] += 1
 
         reconcile_market_results(connection, "NBA", now)
+        record_total_predictions(connection, "NBA", slate, slate_date, market_version, model_version, now)
         connection.commit()
 
     return counts

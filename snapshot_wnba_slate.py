@@ -4,6 +4,8 @@ from zoneinfo import ZoneInfo
 
 from wnba_agent import build_current_slate
 from wnba_model_history import record_wnba_history
+from cfb_market import attach_market_context
+from market_forward import reconcile_sport_markets
 
 
 DEFAULT_TIMEZONE = "America/New_York"
@@ -69,6 +71,7 @@ def record_slate_date(slate_date, args):
     slate, _ = build_current_slate(slate_date=slate_date)
 
     if slate is None or slate.empty:
+        reconcile_sport_markets("WNBA")
         print(f"No WNBA games found for {slate_date}.")
         return {
             "games": 0,
@@ -77,6 +80,7 @@ def record_slate_date(slate_date, args):
             "skipped_without_snapshot": 0,
         }
 
+    slate = attach_market_context(slate, sport="WNBA")
     counts = record_wnba_history(
         slate,
         slate_date,

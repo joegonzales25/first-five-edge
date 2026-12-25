@@ -136,8 +136,9 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     contexts = contexts or {}
     baseline = decode_context(contexts.get("Baseline"))
     challenger = decode_context(contexts.get("Challenger"))
+    total_challenger = decode_context(contexts.get("Challenger Total")) or challenger
     row = dict(row)
-    snapshot = baseline.get("_snapshot") or {}
+    snapshot = baseline.get("_snapshot") or total_challenger.get("_snapshot") or {}
     if game_result_state(row.get("Status")) == "Final" and game_result_state(snapshot.get("status")) == "Final":
         for display, field in (("Away Score", "away_score"), ("Home Score", "home_score")):
             if result_score(row.get(display)) is None:
@@ -155,9 +156,10 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     saved = saved if isinstance(saved, dict) else {}
     challenger_margin = None
     challenger_total = None
+    if not pending:
+        challenger_total = number(total_challenger.get("projected_total"))
     if not pending and sport in {"NFL", "CBB"}:
         challenger_margin = number(challenger.get("model_margin"))
-        challenger_total = number(challenger.get("projected_total"))
         if challenger_margin is None:
             if row.get("Challenger Status") == "Tracked":
                 challenger_margin = number(row.get("Challenger Model Margin"))
@@ -177,6 +179,12 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     quotes = [q for q in baseline.get("quotes", []) if isinstance(q, dict)]
     quotes.sort(key=lambda q: str(q.get("book", "")).replace(" ", "").lower() != "draftkings")
     quote = quotes[0] if quotes else {}
+    total_quotes = [q for q in total_challenger.get("quotes", []) if isinstance(q, dict)]
+    total_quotes.sort(key=lambda q: str(q.get("book", "")).replace(" ", "").lower() != "draftkings")
+    total_quote = next((q for q in total_quotes if q.get("book") == quote.get("book")),
+                       total_quotes[0] if total_quotes else {})
+    if not quote:
+        quote = total_quote
     challenger_quote = next((q for q in challenger.get("quotes", [])
                              if isinstance(q, dict) and q.get("book") == quote.get("book")), {})
     spread = number(quote.get("home_spread"))
@@ -213,6 +221,7 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
             ("Challenger", challenger, challenger_quote, (challenger_margin, None, challenger_total))):
         for index, (market, value) in enumerate(zip(("Game", "Half", "Total"), values)):
             grading[label, index] = market_cell_result(row, context, saved_quote, market, value, away, home)
+    grading["Challenger", 2] = market_cell_result(row, total_challenger, total_quote, "Total", challenger_total, away, home)
     for label, *values in cells:
         display_label = label
         if label == "Challenger":

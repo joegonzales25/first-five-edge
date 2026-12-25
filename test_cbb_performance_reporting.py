@@ -60,6 +60,7 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from performance_reporting import *
 from cfb_market import decode_context
+from challenger_totals import totals_evaluation
 FALLBACK_TIMEZONE="America/New_York"
 MODEL_BASELINES={"CBB":"1"}
 MARKET_RELEASES={"CBB":"2"}

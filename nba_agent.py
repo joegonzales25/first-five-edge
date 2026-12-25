@@ -1,4 +1,5 @@
 import pandas as pd
+from challenger_totals import attach_total_challenger
 from zoneinfo import ZoneInfo
 
 from basketball_model import (
@@ -331,6 +332,7 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
     slate = pd.DataFrame(rows)
     if not slate.empty:
         slate = slate.sort_values(["Sort Date", "Game"])
+        slate = attach_total_challenger(slate, games, "NBA")
     return slate, {"season": season or target_date.year, "slate_date": target_date}
 
 

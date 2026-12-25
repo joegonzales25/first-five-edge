@@ -180,9 +180,9 @@ class MarketCellResultsTests(unittest.TestCase):
                     "snapshot_status": "Locked", "status": "Final",
                     "scheduled_kickoff": ROW["Scheduled Kickoff"], "away_score": 20, "home_score": 18}]
         namespace = {"decode_context": decode_context, "render_comparison_table": render_comparison_table,
-                     "sqlite3": sqlite3, "MODEL_BASELINES": dict.fromkeys(("NFL", "NBA", "CBB"), "test"),
-                     "MARKET_RELEASES": dict.fromkeys(("NFL", "NBA", "CBB"), "test"),
-                     "load_sport_market_history": lambda *args: records}
+                     "sqlite3": sqlite3, "MODEL_BASELINES": dict.fromkeys(("NFL", "NBA", "CBB", "CFB", "WNBA"), "test"),
+                     "MARKET_RELEASES": dict.fromkeys(("NFL", "NBA", "CBB", "CFB", "WNBA"), "test"),
+                     "load_sport_market_history": lambda sport, *args: records if sport != "WNBA" else []}
         exec(compile(ast.Module(body=[helper], type_ignores=[]), "app.py", "exec"), namespace)
         adapter = namespace["render_game_card_comparison"]
         for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):

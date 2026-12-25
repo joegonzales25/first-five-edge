@@ -10,6 +10,7 @@ import sqlite3
 from zoneinfo import ZoneInfo
 from mlb_agent import get_today_games, team_abbreviation
 from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
+from challenger_totals import totals_evaluation
 from nfl_agent import (
     build_current_slate,
     build_historical_lab,
@@ -4647,7 +4648,7 @@ def render_nfl_analysis(row, historical=False):
         | Confidence | {row.get("Challenger Confidence", "Pass")} |
         | Model Margin | {row.get("Challenger Model Margin", "N/A")} |
         | Scoring Environment | {row.get("Challenger Scoring Edge", "Not Tracked")} |
-        | Projected Total | {row.get("Challenger Projected Total", "N/A")} |
+        | Legacy Total Diagnostic (not tracked) | {row.get("Challenger Projected Total", "N/A")} |
         """)
 
         st.markdown("### Baseline Model Detail")
@@ -4945,7 +4946,7 @@ def render_cfb_analysis(row):
             st.caption("Player availability unverified.")
 
     with st.expander("Model & Market", expanded=False):
-        render_cfb_market_comparison(row)
+        render_sport_market_comparison(row, "CFB")
         st.markdown("### Model Detail")
         rows = [
             ("Full Game Edge", row["Side Edge"]),
@@ -5113,7 +5114,7 @@ def render_wnba_card(row, historical=False):
         if sport == "NBA":
             render_nba_analysis(row)
             return
-        if sport == "CBB":
+        if sport in {"CBB", "WNBA"}:
             render_sport_market_comparison(row, sport)
         discovery_labels = market_discovery_labels(row)
         if discovery_labels:
@@ -5974,6 +5975,9 @@ def render_market_performance(sport):
         if sport == "CFB":
             history = load_cfb_history()
             saved, report_rows = cfb_market_report_data(history)
+            total_saved = load_sport_market_history(sport, None, None)
+            saved += total_saved
+            report_rows += market_report(total_saved)
             report = pd.DataFrame(report_rows)
         else:
             saved = load_sport_market_history(sport, None, None)
@@ -5982,7 +5986,7 @@ def render_market_performance(sport):
     except Exception:
         st.error("Stored market comparisons temporarily unavailable.")
         return
-    tracks_available = sport in {"NFL", "CBB"}
+    tracks_available = sport in {"NFL", "CBB", "CFB"}
     scope_filter = "All"
     if sport == "CFB":
         scope_filter = st.selectbox(
@@ -6043,7 +6047,7 @@ def render_market_performance(sport):
     st.caption(f"Snapshot as of: {format_snapshot_time(max(c for c in captures if c))}" if any(captures) else "Snapshot as of: N/A")
     st.caption("One unit risk per priced comparison | Returns exclude missing odds | Pushes excluded from win rate | Projection differences are not calibrated probabilities")
     if tracks_available and track in {"Both", "Challenger"}:
-        st.caption("Challenger totals: not independently modeled; no total comparisons tracked.")
+        st.caption("Challenger totals: experimental score-based projections | Separate totals version | Forward-only tracking | Confidence uncalibrated")
     if selected.empty:
         st.info("No locked market comparisons match the selected filters.")
     else:
@@ -6054,6 +6058,20 @@ def render_market_performance(sport):
             st.dataframe(selected, hide_index=True, width="stretch")
         with st.expander("Projection Difference", expanded=False):
             st.dataframe(difference_summary(selected), hide_index=True, width="stretch")
+    with st.expander("Challenger Totals Evaluation", expanded=False):
+        evaluation = pd.DataFrame(totals_evaluation([
+            row for row in saved if in_date_range(row.get("slate_date"))
+            and (version is None or row.get("model_version") == version)
+        ]))
+        if sport == "CFB" and scope_filter != "All" and not evaluation.empty:
+            evaluation = evaluation[evaluation["Game Scope"] == scope_filter]
+        if evaluation.empty:
+            st.caption("No settled challenger total forecasts in this date and release range.")
+        else:
+            st.metric("Settled Forecasts", len(evaluation))
+            st.metric("Total MAE (points)", round(evaluation["Absolute Error"].mean(), 2))
+            st.metric("Projection Bias (points)", round(evaluation["Projection Bias"].mean(), 2))
+            st.dataframe(evaluation, hide_index=True, width="stretch")
     # Match both tracks before track/result/difference filters can bias pairing.
     paired = pd.DataFrame()
     if tracks_available and market in {"All", "Spread"}:
@@ -7210,6 +7228,7 @@ def mls_detail_rows(rows, market_filter="All", segment_filter="Official"):
 
 
 def render_wnba_performance_section():
+    render_sport_market_forward_test("WNBA")
     st.markdown("### WNBA Performance")
     model_version = MODEL_BASELINES["WNBA"]
     market_version = MARKET_RELEASES["WNBA"]
@@ -8372,13 +8391,15 @@ def render_game_card_comparison(row, sport):
     contexts = {}
     if sport == "CFB":
         contexts["Baseline"] = row.get("Market Context")
-    elif sport in {"NFL", "NBA", "CBB"}:
+    if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"}:
         try:
             saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
             for item in saved:
                 if row.get("Game ID") is not None and str(item.get("game_id")) == str(row.get("Game ID")):
-                    contexts[item.get("track", "Baseline")] = {
-                        **decode_context(item.get("market_context")),
+                    context = decode_context(item.get("market_context"))
+                    track = "Challenger Total" if context.get("component") == "total" else item.get("track", "Baseline")
+                    contexts[track] = {
+                        **context,
                         "_snapshot": {
                             key: item.get(key) for key in (
                                 "snapshot_status", "scheduled_kickoff", "status", "away_score", "home_score"
@@ -8391,16 +8412,39 @@ def render_game_card_comparison(row, sport):
 
 
 def render_sport_market_comparison(row, sport):
+    if sport == "CFB":
+        render_cfb_market_comparison(row)
     try:
         saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
     except Exception:
         st.caption("Stored market comparisons temporarily unavailable.")
         return
     matches = [item for item in saved if str(item.get("game_id")) == str(row.get("Game ID"))]
-    if not matches:
+    if not matches and sport != "CFB":
         st.markdown("### Model vs Market")
         st.caption("No pregame market quote captured.")
     for item in sorted(matches, key=lambda item: item.get("track", "")):
+        context = decode_context(item.get("market_context"))
+        if context.get("component") == "total":
+            try:
+                calculation = json.loads(context.get("calculation") or "{}")
+            except (ValueError, TypeError):
+                calculation = {}
+            if not isinstance(calculation, dict):
+                calculation = {}
+            st.markdown("### Challenger Total (Experimental)")
+            st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
+                f"| {label} | {str(value).replace('|', '/')} |" for label, value in (
+                    ("Totals Version", item.get("track_version")),
+                    ("Projected Total", context.get("projected_total")),
+                    ("Training Before (ET)", calculation.get("training_before_et", "Unavailable")),
+                    ("Training Games", calculation.get("training_games", "Unavailable")),
+                    ("Away / Home History", f"{calculation.get('away_games', 0)} / {calculation.get('home_games', 0)}"),
+                    ("Inputs", "Opponent-adjusted historical final scores"),
+                    ("Confidence", "Uncalibrated"),
+                )))
+            render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading="Challenger Total vs Market")
+            continue
         title = "Model vs Market" if sport not in {"NFL", "CBB"} else f"Model vs Market: {item['track']}"
         render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading=title)
 
@@ -8414,6 +8458,12 @@ def render_sport_market_forward_test(sport):
         except Exception:
             st.caption("Stored market comparisons temporarily unavailable.")
             return
+        evaluation = pd.DataFrame(totals_evaluation(saved))
+        if not evaluation.empty:
+            st.markdown("#### Challenger Totals Evaluation")
+            st.metric("Total MAE (points)", round(evaluation["Absolute Error"].mean(), 2))
+            st.metric("Projection Bias (points)", round(evaluation["Projection Bias"].mean(), 2))
+            st.dataframe(evaluation, hide_index=True, width="stretch")
         if report.empty:
             st.caption("No locked pregame market comparisons recorded yet.")
             return

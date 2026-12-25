@@ -200,6 +200,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from performance_reporting import *
 from cfb_market import decode_context
+from challenger_totals import totals_evaluation
 FALLBACK_TIMEZONE="America/New_York"
 MODEL_BASELINES={"NFL":"1"}
 format_snapshot_time=str

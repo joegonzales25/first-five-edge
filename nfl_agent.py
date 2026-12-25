@@ -2,6 +2,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from challenger_totals import attach_total_challenger
 
 from nfl_challenger import challenger_row_values
 from nfl_backtest import (
@@ -447,6 +448,7 @@ def build_current_slate(season=None, week=None, today=None, games=None):
     slate = pd.DataFrame(rows)
     if not slate.empty:
         slate = slate.sort_values(["Sort Date", "Game"])
+        slate = attach_total_challenger(slate, model_games, "NFL")
     return slate, {"season": season, "week": week}
 
 

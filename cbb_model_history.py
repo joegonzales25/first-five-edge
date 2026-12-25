@@ -12,6 +12,7 @@ import pandas as pd
 from cbb_agent import scoring_result_for_game, side_result_for_game
 from history_backend_config import resolve_history_backend
 from market_forward import fetch_completed_scores, init_market_db, persist_market_row, reconcile_market_results
+from challenger_totals import record_total_predictions
 
 
 DB_PATH = Path(
@@ -531,6 +532,7 @@ def record_cbb_history(
             update_challenger_result(connection, existing, row, now)
 
         reconcile_market_results(connection, "CBB", now)
+        record_total_predictions(connection, "CBB", slate, slate_date, market_version, model_version, now)
         counts.update(reconcile_cbb_results(connection, now))
         connection.commit()
 

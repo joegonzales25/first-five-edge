@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
+from challenger_totals import record_total_predictions
 
 from history_backend_config import resolve_history_backend
 
@@ -601,6 +602,7 @@ def record_wnba_history(
             )
             counts["updated"] += 1
 
+        record_total_predictions(connection, "WNBA", slate, slate_date, market_version, model_version, now)
         connection.commit()
 
     return counts

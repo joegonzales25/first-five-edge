@@ -13,6 +13,7 @@ SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-fo
 SPORT_PATHS = {
     "CFB": "football/college-football", "NFL": "football/nfl",
     "NBA": "basketball/nba", "CBB": "basketball/mens-college-basketball",
+    "WNBA": "basketball/wnba",
 }
 
 

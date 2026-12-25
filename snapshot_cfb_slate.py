@@ -6,6 +6,7 @@ from cfb_agent import MODEL_VERSION, build_current_slate
 from cfb_model_history import record_cfb_history
 from cfb_pregame_analysis import attach_pregame_analysis
 from cfb_market import attach_market_context
+from market_forward import reconcile_sport_markets
 
 
 DEFAULT_TIMEZONE = "America/New_York"
@@ -42,6 +43,7 @@ def main():
         days_ahead=0,
     )
     if slate is None or slate.empty:
+        reconcile_sport_markets("CFB")
         print(f"No CFB games found for {slate_date}; no snapshot required.")
         return 0
     try:

@@ -66,6 +66,9 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from performance_reporting import *
 from cfb_market import decode_context,forward_rows
+from market_forward import market_report
+from challenger_totals import totals_evaluation
+load_sport_market_history=lambda *args:[]
 FALLBACK_TIMEZONE="America/New_York"
 MODEL_BASELINES={"CFB":"1"}
 MARKET_RELEASES={"CFB":"2"}
@@ -101,15 +104,15 @@ load_cfb_performance_tables=lambda **kwargs:dict(tier=[],market=[])
         self.assertEqual(len(app.date_input), 1)
         self.assertEqual(app.expander[-1].label, "Exports")
 
-    def test_market_report_uses_existing_cfb_quotes_without_challenger(self):
+    def test_market_report_preserves_baseline_and_offers_challenger_filter(self):
         app = self.app()
         app.segmented_control[0].set_value("Model vs Market").run()
         self.assertEqual(len(app.exception), 0)
-        self.assertNotIn("Model Track", [x.label for x in app.selectbox])
+        self.assertIn("Model Track", [x.label for x in app.selectbox])
         detail = next(d.value for d in app.dataframe if "Comparison" in d.value.columns)
         self.assertEqual(set(detail["Market"]), {"Spread", "Total"})
         self.assertTrue(all(detail["Model Track"] == "Baseline"))
-        self.assertNotIn("Challenger", " ".join(e.label for e in app.expander))
+        self.assertIn("Challenger Totals Evaluation", [e.label for e in app.expander])
         app.selectbox(key="cfb_market_days").select("All").run()
         self.assertEqual(len(app.exception), 0)
         app.selectbox(key="cfb_market_days").select("Custom").run()

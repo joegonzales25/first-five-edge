@@ -1,4 +1,4 @@
-"""Forward-only market storage for Phase 1: NFL, NBA, and CBB."""
+"""Forward-only captured market comparisons across supported sports."""
 
 import importlib
 import json
@@ -10,7 +10,8 @@ import requests
 
 from cfb_market import SPORT_PATHS, comparison_rows, decode_context, number, valid_context
 
-MODULES = {"NFL": "nfl_model_history", "NBA": "nba_model_history", "CBB": "cbb_model_history"}
+MODULES = {"NFL": "nfl_model_history", "NBA": "nba_model_history", "CBB": "cbb_model_history",
+           "CFB": "cfb_model_history", "WNBA": "wnba_model_history"}
 
 
 def init_market_db(connection):
@@ -42,8 +43,11 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
     context = valid_context(row.get("Market Context"), kickoff, now) if is_open else {}
     tracks = [("Baseline", model_version, number(stored.get("model_margin")), number(stored.get("projected_total")))]
     if sport in {"NFL", "CBB"} and stored.get("challenger_status") == "Tracked":
-        # Current automated challenger inputs do not independently model totals.
+        # Spread challenger versions stay side-only; totals use a separate version.
         tracks.append(("Challenger", stored.get("challenger_model_version") or "unknown", number(stored.get("challenger_model_margin")), None))
+    total_version = stored.get("challenger_total_version")
+    if stored.get("challenger_total_status") == "Tracked":
+        tracks.append(("Challenger", total_version, None, number(stored.get("challenger_total_projection"))))
     # Always settle existing tracks, including a challenger unavailable later.
     existing_tracks = connection.execute("""SELECT track, track_version FROM market_forward_snapshots
         WHERE sport=? AND game_id=? AND model_version=? AND market_version=?""",
@@ -65,6 +69,9 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
             paired = {**context, "model_margin": margin, "projected_total": total,
                       "prediction_as_of": prediction_as_of,
                       "track": track, "track_version": track_version}
+            if track == "Challenger" and track_version == total_version:
+                paired.update(component="total", prediction_as_of=stored.get("challenger_total_created_at"),
+                              calculation=stored.get("challenger_total_calculation"), game_scope=row.get("Game Scope"))
             raw = json.dumps(paired, allow_nan=False)
             # A locked comparison cannot reopen even if the upstream status regresses.
             existing = connection.execute("""SELECT snapshot_status FROM market_forward_snapshots
@@ -90,6 +97,7 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
 
 
 def load_market_snapshots(sport, model_version, market_version):
+    from challenger_totals import load_total_records, total_market_record
     module = importlib.import_module(MODULES[sport])
     connection = module.connect()
     try:
@@ -99,13 +107,18 @@ def load_market_snapshots(sport, model_version, market_version):
                 if value is not None:
                     conditions.append(f"{column}=?")
                     params.append(value)
-            return module.fetch_rows(connection,
+            saved = module.fetch_rows(connection,
                 f"SELECT * FROM market_forward_snapshots WHERE {' AND '.join(conditions)} ORDER BY slate_date DESC, game, track",
                 params)
         except Exception as exc:
             if "no such table" in str(exc).lower():
-                return []
-            raise
+                saved = []
+            else:
+                raise
+        keys = {(row.get("game_id"), row.get("model_version"), row.get("market_version"), row.get("track_version")) for row in saved}
+        predictions = load_total_records(connection, sport, model_version, market_version)
+        return saved + [total_market_record(row) for row in predictions
+                        if (row["game_id"], row["model_version"], row["market_version"], row["total_version"]) not in keys]
     finally:
         connection.close()
 
@@ -160,13 +173,16 @@ def reconcile_market_results(connection, sport, now):
 
 
 def reconcile_sport_markets(sport):
+    from challenger_totals import init_total_db, settle_total_predictions
     module = importlib.import_module(MODULES[sport])
     connection = module.connect()
     try:
         if sport == "CBB":
             module.init_db(connection)
         init_market_db(connection)
+        init_total_db(connection)
         reconcile_market_results(connection, sport, datetime.now(timezone.utc))
+        settle_total_predictions(connection, sport, datetime.now(timezone.utc))
         if sport == "CBB":
             counts = module.reconcile_cbb_results(connection, datetime.now(timezone.utc).isoformat())
             print(f"CBB result reconciliation: {counts}")
@@ -184,7 +200,14 @@ def market_report(records):
                "Status": saved.get("status"), "Snapshot Status": "Locked",
                "Home Score": saved.get("home_score"), "Away Score": saved.get("away_score")}
         for comparison in comparison_rows(row, decode_context(saved.get("market_context"))):
+            context = decode_context(saved.get("market_context"))
+            extra = {}
+            if context.get("component") == "total":
+                actual = number(saved.get("home_score"))
+                away = number(saved.get("away_score"))
+                error = abs(actual + away - context["projected_total"]) if actual is not None and away is not None and str(saved.get("status")).lower().startswith("final") else None
+                extra = {"Component": "Challenger Total", "Game Scope": context.get("game_scope") or "Unknown", "Total Error": error}
             report.append({"Sport": saved.get("sport"), "Slate": saved.get("slate_date"),
                            "Model Track": saved.get("track"), "Model": saved.get("track_version"),
-                           "Baseline Version": saved.get("model_version"), "Market Version": saved.get("market_version"), **comparison})
+                           "Baseline Version": saved.get("model_version"), "Market Version": saved.get("market_version"), **comparison, **extra})
     return report

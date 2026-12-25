@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
+from challenger_totals import record_total_predictions
 
 from history_backend_config import resolve_history_backend
 from cfb_market import valid_context
@@ -515,6 +516,7 @@ def record_cfb_history(
 
                 update_result(connection, existing["id"], result, True)
                 counts["locked_or_graded"] += 1
+        record_total_predictions(connection, "CFB", slate, slate_date, market_version, model_version, now_text)
         connection.commit()
         stored_quotes = fetch_one(connection, """
             SELECT COUNT(*) AS count FROM cfb_model_history

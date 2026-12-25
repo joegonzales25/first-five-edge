@@ -12,6 +12,7 @@ from nfl_weather import decode_weather, valid_weather_context
 
 from history_backend_config import resolve_history_backend
 from market_forward import init_market_db, persist_market_row, reconcile_market_results
+from challenger_totals import record_total_predictions
 
 
 DB_PATH = Path(
@@ -669,6 +670,7 @@ def record_nfl_history(
             )
             counts["updated"] += 1
         reconcile_market_results(connection, "NFL", now)
+        record_total_predictions(connection, "NFL", slate, None, market_version, model_version, now)
         connection.commit()
     return counts
 

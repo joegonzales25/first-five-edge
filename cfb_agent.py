@@ -3,6 +3,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from challenger_totals import attach_total_challenger
 
 from cfb_data import cfb_game_scope, load_cfb_prior_season, load_cfb_season
 
@@ -528,6 +529,7 @@ def build_current_slate(
     slate = pd.DataFrame(rows)
     if not slate.empty:
         slate = slate.sort_values(["Sort Date", "Game"]).reset_index(drop=True)
+        slate = attach_total_challenger(slate, games, "CFB")
     return slate, {
         "season": season or target_date.year,
         "slate_date": target_date,
