@@ -17,11 +17,11 @@ ROW = {
 
 def render(row):
     tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
-    names = {"render_cfb_analysis", "render_nba_analysis", "render_wnba_card", "cfb_availability_notice", "render_last_five_results"}
+    names = {"render_cfb_analysis", "render_nba_analysis", "render_wnba_card", "cfb_availability_notice", "render_last_five_results", "render_card_signal_badges"}
     source = '''
 import streamlit as st
 from html import escape
-from game_card_comparison import render_comparison_table
+from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
 render_game_card_comparison = lambda row, sport: render_comparison_table(row, sport)
 render_card_model_results = lambda *args: ""
 get_row_value = lambda row, name, default=None: row.get(name, default)
@@ -57,6 +57,9 @@ class CFBAnalysisLayoutTests(unittest.TestCase):
                 app = render({**ROW, "Sport": sport})
                 self.assertFalse(app.exception)
                 html = app.get("html")
+                self.assertNotIn('class="badge ', html[0].proto.body)
+                self.assertIn('class="game-title"', html[0].proto.body)
+                self.assertIn("Stored kickoff", html[0].proto.body)
                 self.assertNotIn("Stored card key factors", html[0].proto.body)
                 inner = app.expander[0].get("html")
                 self.assertIn("Stored card key factors", inner[0].proto.body)

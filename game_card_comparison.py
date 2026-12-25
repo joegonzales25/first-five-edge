@@ -6,6 +6,11 @@ import re
 from cfb_market import decode_context, number
 
 
+# Temporary presentation switches; prediction and grading pipelines are unchanged.
+SHOW_CARD_SIGNAL_BADGES = False
+SHOW_MARKET_EDGE_ROW = False
+
+
 NBA_ABBREVIATIONS = dict(zip(
     ("Atlanta Hawks|Boston Celtics|Brooklyn Nets|Charlotte Hornets|Chicago Bulls|"
      "Cleveland Cavaliers|Dallas Mavericks|Denver Nuggets|Detroit Pistons|Golden State Warriors|"
@@ -54,7 +59,7 @@ def points(value):
     return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
-def render_comparison_table(row, sport, contexts=None):
+def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDGE_ROW):
     contexts = contexts or {}
     baseline = decode_context(contexts.get("Baseline"))
     challenger = decode_context(contexts.get("Challenger"))
@@ -106,8 +111,9 @@ def render_comparison_table(row, sport, contexts=None):
          points(market_total) if market_total is not None else "&mdash;"),
         ("Model", projection(margin), projection(half), points(total) if total is not None else "&mdash;"),
         ("Challenger", projection(challenger_margin), "&mdash;", "&mdash;"),
-        ("Edge", spread_edge, "&mdash;", total_edge),
     ]
+    if show_edge:
+        cells.append(("Edge", spread_edge, "&mdash;", total_edge))
     grade = row.get("Side Confidence", row.get("Confidence"))
     if sport == "CFB" and "Side Confidence" not in row:
         grade = None
@@ -132,4 +138,4 @@ def render_comparison_table(row, sport, contexts=None):
 <colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup>
 <thead><tr><th scope="col"></th><th scope="col" title="Full-game spread">Game</th><th scope="col" title="First-half spread">Half</th><th scope="col" title="Full-game total">Total</th></tr></thead>
 <tbody>{body}</tbody></table>{source}
-<div class="comparison-note">Edge: baseline projection comparison, not a calibrated betting edge.</div></div>'''
+<div class="comparison-note">Projection comparison only; not a calibrated betting edge.</div></div>'''

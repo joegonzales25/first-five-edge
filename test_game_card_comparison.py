@@ -1,4 +1,5 @@
 import ast
+from html import escape
 import re
 from pathlib import Path
 import unittest
@@ -41,11 +42,22 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn(".card-comparison tbody tr:last-child", source)
 
     def test_market_and_model_are_separate_from_winner(self):
-        html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})
+        html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT}, show_edge=True)
         for text in ("Projected Winner: <strong>TENN</strong>", "IOWA<br>+4", "Over<br>36.5",
                      "TENN<br>by 2.29", "Challenger", "Game</th>", "Half</th>", "Total</th>"):
             self.assertIn(text, html)
         self.assertNotIn("(C)", html)
+
+    def test_edge_row_is_hidden_by_default_without_losing_forecasts(self):
+        for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):
+            with self.subTest(sport=sport):
+                html = render_comparison_table(ROW, sport, {"Baseline": CONTEXT})
+                self.assertNotIn('aria-label="Edge"', html)
+                for label in ("Market", "Model", "Challenger"):
+                    self.assertIn(f'aria-label="{label}"', html)
+                self.assertIn("Projected Winner:", html)
+                self.assertIn("by 2.29", html)
+                self.assertNotIn("Over<br>36.5", html)
 
     def test_winner_grade_not_market_grade(self):
         html = render_comparison_table({**ROW, "Side Confidence": "B"}, "CFB", {"Baseline": CONTEXT})
@@ -67,7 +79,7 @@ class ComparisonTests(unittest.TestCase):
 
     def test_zero_is_valid_and_equal_projection_has_no_edge(self):
         html = render_comparison_table({**ROW, "Model Margin": 0}, "NFL", {
-            "Baseline": {"quotes": [{"home_spread": 0, "total": 40.5}]}})
+            "Baseline": {"quotes": [{"home_spread": 0, "total": 40.5}]}}, show_edge=True)
         self.assertIn("Even", html)
         self.assertIn("TENN<br>PK", html)
         self.assertIn('aria-label="Edge">Edge</th><td>&mdash;</td>', html)
@@ -78,7 +90,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("Over<br>", html)
 
     def test_snapshot_projection_is_used_consistently(self):
-        html = render_comparison_table({**ROW, "Model Margin": 20}, "NFL", {"Baseline": CONTEXT})
+        html = render_comparison_table({**ROW, "Model Margin": 20}, "NFL", {"Baseline": CONTEXT}, show_edge=True)
         self.assertIn("by 2.29", html)
         self.assertIn("IOWA<br>+4", html)
         self.assertNotIn("(C)", html)
@@ -107,16 +119,31 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("decision-stack", source["render_nfl_card"])
         self.assertIn("{'NBA', 'CBB', 'CFB', 'WNBA'}", source["render_wnba_card"])
 
+    def test_signal_badges_can_be_restored_and_leave_other_sports_alone(self):
+        tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
+        helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                      and n.name == "render_card_signal_badges")
+        namespace = {"escape": escape, "SHOW_CARD_SIGNAL_BADGES": False,
+                     "nfl_signal_class": lambda row: "badge-pass"}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), "app.py", "exec"), namespace)
+        render_badges = namespace["render_card_signal_badges"]
+        row = {"Model Signal": "Watch", "Edge Score": 60, "Confidence": "C"}
+        for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):
+            self.assertEqual(render_badges(row, sport), "")
+        self.assertIn("Confidence C", render_badges(row, "NHL"))
+        namespace["SHOW_CARD_SIGNAL_BADGES"] = True
+        self.assertIn("Confidence C", render_badges(row, "NFL"))
+
     def test_nfl_card_renders_with_real_comparison_adapter(self):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
-        names = {"render_nfl_card", "render_game_card_comparison", "render_card_model_results"}
+        names = {"render_nfl_card", "render_game_card_comparison", "render_card_model_results", "render_card_signal_badges"}
         source = '''
 import streamlit as st
 import pandas as pd
 import sqlite3
 from html import escape
-from game_card_comparison import render_comparison_table
+from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
 MODEL_BASELINES = {"NFL": "1.0.0"}
 MARKET_RELEASES = {"NFL": "1.2.0-test"}
 split_game_name = lambda game: game.split(" @ ")
@@ -134,6 +161,8 @@ load_sport_market_history = lambda *args: []
         app = AppTest.from_string(source).run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.expander), 1)
+        self.assertNotIn('class="badge ', app.get("html")[0].proto.body)
+        self.assertIn("Projected Winner:", app.get("html")[0].proto.body)
         self.assertNotIn("Stored NFL key factors", app.get("html")[0].proto.body)
         self.assertIn("Stored NFL key factors", app.expander[0].get("html")[0].proto.body)
         self.assertIn("analysis-key-factors", app.expander[0].get("html")[0].proto.body)

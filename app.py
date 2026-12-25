@@ -9,7 +9,7 @@ import re
 import sqlite3
 from zoneinfo import ZoneInfo
 from mlb_agent import get_today_games, team_abbreviation
-from game_card_comparison import render_comparison_table
+from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
 from nfl_agent import (
     build_current_slate,
     build_historical_lab,
@@ -4514,13 +4514,23 @@ def render_nfl_pregame_comparison(row):
     st.html(render_last_five_results(recent_row))
 
 
+def render_card_signal_badges(row, sport):
+    if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} and not SHOW_CARD_SIGNAL_BADGES:
+        return ""
+    schedule_only = sport == "NFL" and row.get("Snapshot Status") == "Schedule Only"
+    signal = "Schedule" if schedule_only else row["Model Signal"]
+    score = "N/A" if schedule_only else row["Edge Score"]
+    confidence = "N/A" if schedule_only else row["Confidence"]
+    return (
+        f'<span class="badge {nfl_signal_class(row)}">{escape(str(signal))}</span>'
+        f'<span class="badge badge-edge">Edge {escape(str(score))}</span>'
+        f'<span class="badge badge-edge">Confidence {escape(str(confidence))}</span>'
+    )
+
+
 def render_nfl_card(row, historical=False):
     away_team, home_team = split_game_name(row["Game"])
     card_anchor = f"nfl-{game_anchor(row['Game'])}"
-    schedule_only = row.get("Snapshot Status") == "Schedule Only"
-    displayed_signal = "Schedule" if schedule_only else row["Model Signal"]
-    displayed_score = "N/A" if schedule_only else row["Edge Score"]
-    displayed_confidence = "N/A" if schedule_only else row["Confidence"]
     half_result = ""
     half_outcome = {"Correct": "Hit", "Missed": "Miss", "Push": "Push"}.get(row.get("First Half Result"))
     if half_outcome and pd.notna(row.get("Away First Half")) and pd.notna(row.get("Home First Half")):
@@ -4576,9 +4586,7 @@ def render_nfl_card(row, historical=False):
         """
     st.html(f"""
     <div id="{card_anchor}" class="game-card">
-        <span class="badge {nfl_signal_class(row)}">{escape(str(displayed_signal))}</span>
-        <span class="badge badge-edge">Edge {escape(str(displayed_score))}</span>
-        <span class="badge badge-edge">Confidence {escape(str(displayed_confidence))}</span>
+        {render_card_signal_badges(row, 'NFL')}
 
         <div class="game-title">{escape(str(row["Game"]))}</div>
         <div class="muted">{escape(format_game_status_line(row))}</div>
@@ -5137,9 +5145,7 @@ def render_wnba_card(row, historical=False):
 
     st.html(f"""
     <div class="game-card">
-        <span class="badge {nfl_signal_class(row)}">{escape(str(row["Model Signal"]))}</span>
-        <span class="badge badge-edge">Edge {escape(str(row["Edge Score"]))}</span>
-        <span class="badge badge-edge">Confidence {escape(str(row["Confidence"]))}</span>
+        {render_card_signal_badges(row, sport)}
 
         <div class="game-title">{escape(title)}</div>
         <div class="muted">{lock_marker}{escape(str(game_time_display))} - {escape(str(row["Status"]))}</div>
