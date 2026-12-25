@@ -1,4 +1,5 @@
 import ast
+import re
 from pathlib import Path
 import unittest
 
@@ -12,6 +13,18 @@ CONTEXT = {"model_margin": 2.29, "projected_total": 40.5,
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_scoreboard_style_has_only_horizontal_separators(self):
+        source = Path("app.py").read_text(encoding="utf-8-sig")
+        cells = re.search(r"\.card-comparison th, \.card-comparison td\s*\{([^}]+)\}", source).group(1)
+        header = re.search(r"\.card-comparison thead th\s*\{([^}]+)\}", source).group(1)
+        self.assertIn("border: 0", cells)
+        self.assertIn("background: transparent", cells)
+        self.assertIn("padding: 8px 4px", cells)
+        self.assertIn("font-size: 12px", header)
+        self.assertIn("color: #94a3b8", header)
+        self.assertNotIn("background:", header)
+        self.assertIn(".card-comparison tbody tr:not(:last-child)", source)
+
     def test_market_and_model_are_separate_from_winner(self):
         html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})
         for text in ("Projected Winner: <strong>TENN</strong>", "IOWA<br>+4", "Over<br>36.5",

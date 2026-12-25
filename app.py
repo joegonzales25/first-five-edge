@@ -360,13 +360,22 @@ st.markdown("""
 }
 .card-comparison { margin: 16px 0; color: #f8fafc; }
 .comparison-winner { margin-bottom: 10px; font-size: 16px; }
-.card-comparison table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
-.card-comparison th, .card-comparison td {
-    padding: 9px 4px; border: 1px solid #475569; text-align: center;
-    color: #f8fafc; background: #152331; overflow-wrap: anywhere; letter-spacing: 0;
+.card-comparison table {
+    width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px;
+    border: 0; background: transparent; box-shadow: none; font-variant-numeric: tabular-nums;
 }
-.card-comparison thead th { background: #0f5261; font-weight: 700; }
-.card-comparison tbody th { text-align: left; font-weight: 600; }
+.card-comparison th, .card-comparison td {
+    padding: 8px 4px; border: 0; text-align: center; line-height: 1.45;
+    color: #f8fafc; background: transparent; overflow-wrap: anywhere; letter-spacing: 0;
+}
+.card-comparison thead th {
+    padding-top: 2px; padding-bottom: 7px; color: #94a3b8; font-size: 12px; font-weight: 600;
+}
+.card-comparison thead tr, .card-comparison tbody tr:not(:last-child) {
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+.card-comparison tbody th { text-align: left; color: #cbd5e1; font-weight: 600; }
+.card-comparison tbody tr:last-child th,
 .card-comparison tbody tr:last-child td { color: #99f6e4; font-weight: 700; }
 .comparison-note { margin-top: 7px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
 .comparison-label-short { display: none; }
