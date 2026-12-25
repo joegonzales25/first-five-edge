@@ -13,7 +13,7 @@ CONTEXT = {"model_margin": 2.29, "projected_total": 40.5,
 
 
 class ComparisonTests(unittest.TestCase):
-    def test_open_comparison_style_has_whitespace_striping_and_edge_accent(self):
+    def test_open_comparison_style_has_consistent_rows_and_striping(self):
         source = Path("app.py").read_text(encoding="utf-8-sig")
         cells = re.search(r"\.card-comparison th, \.card-comparison td\s*\{([^}]+)\}", source).group(1)
         header = re.search(r"\.card-comparison thead th\s*\{([^}]+)\}", source).group(1)
@@ -24,21 +24,21 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("color: #94a3b8", header)
         self.assertNotIn("background:", header)
         self.assertNotIn(".card-comparison tbody tr:not(:last-child)", source)
-        self.assertIn(".card-comparison tbody tr:nth-child(even):not(:last-child)", source)
+        self.assertIn(".card-comparison tbody tr:nth-child(even) {", source)
         self.assertIn("background: rgba(255, 255, 255, 0.035)", source)
-        self.assertIn(".card-comparison tbody tr:last-child td { border-bottom: 1px solid #5eead4; }", source)
+        self.assertNotIn(".card-comparison tbody tr:last-child", source)
         labels = re.search(r"\.card-comparison tbody th\s*\{([^}]+)\}", source).group(1)
         self.assertIn("font-size: 12px", labels)
         self.assertIn("color: #94a3b8", labels)
 
-    def test_light_data_cells_keep_titles_muted_and_edge_readable(self):
+    def test_light_data_cells_keep_titles_muted_without_edge_overrides(self):
         source = Path("app.py").read_text(encoding="utf-8-sig")
         data = re.search(r"\.card-comparison tbody td\s*\{([^}]+)\}", source).group(1)
         self.assertIn("background: #263449", data)
         self.assertIn("color: #f8fafc", data)
         self.assertIn("border-radius: 4px", data)
         self.assertIn("border-spacing: 4px 6px", source)
-        self.assertIn(".card-comparison tbody tr:last-child td { color: #99f6e4; font-weight: 700; }", source)
+        self.assertNotIn(".card-comparison tbody tr:last-child", source)
 
     def test_market_and_model_are_separate_from_winner(self):
         html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})
