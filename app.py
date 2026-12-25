@@ -1071,6 +1071,61 @@ div[data-testid="stExpander"] td {
 div[data-testid="stExpander"] tbody tr:nth-child(even) td {
     background: #162033;
 }
+
+div[data-testid="stDownloadButton"] {
+    width: 100%;
+    max-width: 100%;
+}
+
+div[data-testid="stDownloadButton"] button {
+    background: #0f766e !important;
+    color: #ffffff !important;
+    border: 1px solid #5eead4 !important;
+    border-radius: 8px;
+    min-height: 48px;
+    width: 100%;
+    max-width: 100%;
+    padding: 12px 16px;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: normal;
+    text-align: center;
+    opacity: 1;
+}
+
+div[data-testid="stDownloadButton"] button * {
+    color: inherit !important;
+    -webkit-text-fill-color: inherit;
+    font-weight: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+div[data-testid="stDownloadButton"] button:hover:not(:disabled),
+div[data-testid="stDownloadButton"] button:active:not(:disabled) {
+    background: #115e59 !important;
+    border-color: #99f6e4 !important;
+    color: #ffffff !important;
+}
+
+div[data-testid="stDownloadButton"] button:focus-visible {
+    outline: 3px solid #fbbf24 !important;
+    outline-offset: 3px;
+}
+
+div[data-testid="stDownloadButton"] button:disabled {
+    background: #334155 !important;
+    color: #cbd5e1 !important;
+    border-color: #94a3b8 !important;
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+div[data-testid="stExpander"] div[data-testid="stCaptionContainer"],
+div[data-testid="stExpander"] div[data-testid="stCaptionContainer"] p {
+    color: #cbd5e1 !important;
+    opacity: 1;
+}
 </style>
 """, unsafe_allow_html=True)
 
