@@ -34,11 +34,11 @@ class ComparisonTests(unittest.TestCase):
     def test_light_data_cells_keep_titles_muted_and_edge_readable(self):
         source = Path("app.py").read_text(encoding="utf-8-sig")
         data = re.search(r"\.card-comparison tbody td\s*\{([^}]+)\}", source).group(1)
-        self.assertIn("background: #eef2f4", data)
-        self.assertIn("color: #17212b", data)
+        self.assertIn("background: #263449", data)
+        self.assertIn("color: #f8fafc", data)
         self.assertIn("border-radius: 4px", data)
         self.assertIn("border-spacing: 4px 6px", source)
-        self.assertIn(".card-comparison tbody tr:last-child td { color: #0f665e; }", source)
+        self.assertIn(".card-comparison tbody tr:last-child td { color: #99f6e4; font-weight: 700; }", source)
 
     def test_market_and_model_are_separate_from_winner(self):
         html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT})

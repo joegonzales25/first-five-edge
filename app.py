@@ -375,12 +375,11 @@ st.markdown("""
     background: rgba(255, 255, 255, 0.035);
 }
 .card-comparison tbody th { text-align: left; color: #94a3b8; font-size: 12px; font-weight: 500; }
-.card-comparison tbody td { background: #eef2f4; color: #17212b; border-radius: 4px; }
+.card-comparison tbody td { background: #263449; color: #f8fafc; border-radius: 4px; }
 .card-comparison tbody tr:last-child th,
 .card-comparison tbody tr:last-child td { color: #99f6e4; font-weight: 700; }
 .card-comparison tbody tr:last-child th,
 .card-comparison tbody tr:last-child td { border-bottom: 1px solid #5eead4; }
-.card-comparison tbody tr:last-child td { color: #0f665e; }
 .comparison-note { margin-top: 7px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
 .comparison-label-short { display: none; }
 @media (max-width: 480px) {
