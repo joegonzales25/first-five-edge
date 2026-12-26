@@ -49,11 +49,12 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("(C)", html)
 
     def test_edge_row_is_hidden_by_default_without_losing_forecasts(self):
-        for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):
+        for sport, name in {"NFL": "QB1", "NBA": "PG1", "CBB": "MAD1", "CFB": "BCS1", "WNBA": "WNBA1"}.items():
             with self.subTest(sport=sport):
                 html = render_comparison_table(ROW, sport, {"Baseline": CONTEXT})
                 self.assertNotIn('aria-label="Edge"', html)
-                for label in ("Market", "Model", "Challenger"):
+                self.assertIn(f'aria-label="{name}">{name}</th>', html)
+                for label in ("Market", name, "Challenger"):
                     self.assertIn(f'aria-label="{label}"', html)
                 self.assertIn("Projected Winner:", html)
                 self.assertIn("by 2.29", html)

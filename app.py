@@ -10257,6 +10257,7 @@ else:
             <div class="muted">{escape(format_game_status_line(row))}</div>
 
             {data_quality_notice}
+            <div class="muted"><strong>{escape(MODEL_NAMES["MLB"])} Picks</strong></div>
             <input class="edge-view-control edge-view-first" type="radio" name="{card_anchor}-edge-view" id="{card_anchor}-first" checked>
             <input class="edge-view-control edge-view-f5" type="radio" name="{card_anchor}-edge-view" id="{card_anchor}-f5">
             <input class="edge-view-control edge-view-full" type="radio" name="{card_anchor}-edge-view" id="{card_anchor}-full">

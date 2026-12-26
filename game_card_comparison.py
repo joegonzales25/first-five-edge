@@ -6,6 +6,7 @@ import re
 
 from cfb_market import decode_context, number, valid_context
 from basketball_boxes import stored_maturity
+from model_info import MODEL_NAMES
 
 
 # Temporary presentation switches; prediction and grading pipelines are unchanged.
@@ -217,11 +218,12 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
         if "D" in (spread_grade, total_grade):
             note += " D: experimental tracking only."
         maturity_note = f'<div class="comparison-note">{note}</div>'
+    model_name = MODEL_NAMES.get(sport, "Model")
     cells = [
         ("Market", line(home, spread) if spread is not None else "&mdash;",
          line(home, number(quote["home_first_half_spread"])) if number(quote.get("home_first_half_spread")) is not None else "&mdash;",
          points(market_total) if market_total is not None else "&mdash;"),
-        ("Model", projection(margin), projection(half), points(total) if total is not None else "&mdash;"),
+        (model_name, projection(margin), projection(half), points(total) if total is not None else "&mdash;"),
         ("Challenger", projection(challenger_margin) + (f"<br>({spread_grade})" if spread_grade else ""), "&mdash;",
          (points(challenger_total) + (f"<br>({total_grade})" if total_grade else ""))
          if challenger_total is not None else "&mdash;"),
@@ -238,7 +240,7 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     body = ""
     grading = {}
     for label, context, saved_quote, values in (
-            ("Model", baseline, quote, (margin, half, total)),
+            (model_name, baseline, quote, (margin, half, total)),
             ("Challenger", challenger, challenger_quote, (challenger_margin, None, challenger_total))):
         for index, (market, value) in enumerate(zip(("Game", "Half", "Total"), values)):
             grading[label, index] = market_cell_result(row, context, saved_quote, market, value, away, home)
