@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timezone
 
 import pandas as pd
+import nfl_scope
 
 from nfl_challenger import CORE_FEATURES, OPTIONAL_FEATURES, normalize_features
 from nfl_maturity import SAMPLE_FIELDS, spread_grade
@@ -152,7 +153,7 @@ def schedule_values(row, now_text):
         "home_team": clean_value(row.get("home_team")),
         "location": location,
         "neutral_site": int(
-            location is not None and str(location).lower() != "home"
+            row.get("game_type") == "SB" or (location is not None and str(location).lower() != "home")
         ),
         "stadium": clean_value(row.get("stadium")),
         "roof": clean_value(row.get("roof")),
@@ -198,9 +199,7 @@ def sync_nfl_schedule(games, season=None, db_path=DB_PATH, now=None):
     if games is None or games.empty:
         return counts
 
-    frame = games.copy()
-    if "game_type" in frame:
-        frame = frame[frame["game_type"].eq("REG")]
+    frame = nfl_scope.eligible(games)
     if season is not None:
         frame = frame[frame["season"].eq(int(season))]
 

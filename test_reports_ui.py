@@ -33,6 +33,9 @@ reports_ui.render_reports()
         app.selectbox(key="sport-Daily").select("NFL").run()
         self.assertFalse(app.exception)
         self.assertEqual(app.dataframe[0].value["Sport"].tolist(), ["NFL"])
+        app.selectbox(key="nfl-scope-Daily").select("Postseason").run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("No tracked records" in note.value for note in app.info))
 
 
 if __name__ == "__main__":

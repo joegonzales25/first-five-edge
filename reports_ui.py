@@ -5,6 +5,7 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
+import nfl_scope
 
 from daily_reports import ET, SPORTS, bundle_zip, load_archive, load_archives
 
@@ -60,12 +61,19 @@ def render_reports():
                     st.dataframe(pd.read_csv(io.StringIO(bundle["files"]["turso_usage.csv"])), hide_index=True)
             sport = st.selectbox("Sport", ["All", *SPORTS], key=f"sport-{kind}")
             filename = "combined.csv" if sport == "All" else f"{sport.lower()}.csv"
-            st.download_button("Download Results CSV", bundle["files"][filename],
+            results = bundle["files"][filename]
+            text = bundle["files"]["period_summary.csv"]
+            frame = pd.read_csv(io.StringIO(text)) if text.strip() else pd.DataFrame()
+            if sport == "NFL" and "NFL Scope" in frame:
+                selection = st.selectbox("Game Scope", nfl_scope.FILTERS, key=f"nfl-scope-{kind}")
+                if selection != "All":
+                    frame = frame.loc[frame["NFL Scope"].map(lambda value: nfl_scope.matches(value, selection))]
+                    rows = pd.read_csv(io.StringIO(results), dtype=str, keep_default_na=False)
+                    results = rows.loc[rows["Game Scope"].map(lambda value: nfl_scope.matches(value, selection))].to_csv(index=False)
+            st.download_button("Download Results CSV", results,
                                file_name=f"{kind.lower()}-{report_date}-{filename}", mime="text/csv",
                                icon=":material/download:", key=f"results-{kind}")
-            text = bundle["files"]["period_summary.csv"]
-            if text.strip():
-                frame = pd.read_csv(io.StringIO(text))
+            if not frame.empty:
                 st.dataframe(frame if sport == "All" else frame.loc[frame["Sport"] == sport], hide_index=True, width="stretch")
             else:
                 st.info("No tracked records in this period.")

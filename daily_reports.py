@@ -218,6 +218,15 @@ def collect_sport(sport):
         totals = read_table(connection, "challenger_total_predictions", sport) if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
     finally:
         connection.close()
+    if sport == "NFL":
+        import nfl_scope
+        scopes = {}
+        for row in history:
+            row["game_scope"] = nfl_scope.scope(row)
+            scopes[row["game_id"]] = row["game_scope"]
+        for row in markets + totals:
+            context = decode_context(row.get("market_context") or row.get("calculation"))
+            row["game_scope"] = scopes.get(row["game_id"], context.get("game_scope") or "Unknown")
     seasons = {(r.get("game_id"), r.get("model_version"), r.get("market_version")): r.get("season") for r in history}
     output = [item for row in history for item in model_rows(sport, row)]
     for saved in markets:
@@ -339,6 +348,9 @@ def summary(frame, extra=()):
         return pd.DataFrame()
     if "Challenger Maturity" in frame and frame["Challenger Maturity"].notna().any():
         group_fields.append("Challenger Maturity")
+    if "Game Scope" in frame and frame["Sport"].eq("NFL").any():
+        frame = frame.assign(**{"NFL Scope": frame["Game Scope"].where(frame["Sport"].eq("NFL"))})
+        group_fields.append("NFL Scope")
     for keys, group in frame.groupby(group_fields, dropna=False):
         results = group["Result"]
         wins = int(results.isin(["Correct", "Cover"]).sum())
@@ -431,6 +443,7 @@ Slate window (ET): {start} through {end}
 Generated (UTC): {now}
 
 Challenger Maturity is the weaker team's pregame sample grade, not confidence. NFL spread and total grades are independent.
+NFL summaries separate regular season and playoff rounds. Playoff results alone do not justify promotion.
 D is experimental tracking only. Matched summaries use the Challenger grade on both sides.
 Blank means no stored maturity; older forecasts are not regraded.
 

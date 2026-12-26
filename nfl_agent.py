@@ -2,6 +2,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import nfl_scope
 from challenger_totals import attach_total_challenger
 
 from nfl_challenger import challenger_row_values
@@ -28,7 +29,7 @@ NFL_SOURCE_TIMEZONE = ZoneInfo("America/New_York")
 
 def load_nfl_schedule() -> pd.DataFrame:
     games = pd.read_csv(NFLVERSE_GAMES_URL)
-    games = games[games["game_type"] == "REG"].copy()
+    games = nfl_scope.eligible(games)
     games["week"] = games["week"].astype(int)
     games["gameday_dt"] = pd.to_datetime(games["gameday"], errors="coerce")
     return games.sort_values(["season", "week", "gameday", "game_id"])
@@ -262,6 +263,10 @@ def build_current_slate(season=None, week=None, today=None, games=None):
 
     seasons = [season - 1, season]
     model_games = games[games["season"].isin(seasons)].copy()
+    if "game_type" in model_games:
+        model_games = nfl_scope.eligible(model_games)
+        model_games = model_games.loc[model_games.game_type.eq("REG") | model_games.season.eq(season)]
+    model_games = model_games.sort_values(["season", "week", "gameday", "game_id"])
     states = {}
     rows = []
     league_totals = []
@@ -283,10 +288,10 @@ def build_current_slate(season=None, week=None, today=None, games=None):
         away_rating = rating_for(away_state, league_points)
         home_rating = rating_for(home_state, league_points)
 
-        rest_edge = float(game.get("home_rest", 7) or 7) - float(
-            game.get("away_rest", 7) or 7
-        )
-        home_field = config.home_field if game.get("location") == "Home" else 0.0
+        rest_edge = (float(game["home_rest"]) - float(game["away_rest"])
+                     if pd.notna(game.get("home_rest")) and pd.notna(game.get("away_rest")) else 0.0)
+        neutral = game.get("game_type") == "SB" or game.get("location") != "Home"
+        home_field = 0.0 if neutral else config.home_field
         model_margin = (
             home_rating
             - away_rating
@@ -388,6 +393,7 @@ def build_current_slate(season=None, week=None, today=None, games=None):
                     "Game ID": game.get("game_id"),
                     "Season": int(game["season"]),
                     "Week": int(game["week"]),
+                    "Game Scope": nfl_scope.scope(game),
                     "Slate Date": str(game.get("gameday")),
                     "Scheduled Kickoff": (
                         scheduled_kickoff.isoformat()
@@ -418,7 +424,7 @@ def build_current_slate(season=None, week=None, today=None, games=None):
                     "Scoring Discovery Label": scoring_release["label"],
                     "Scoring Result": scoring_result,
                     "Early Edge": "Not Available",
-                    "Neutral Site": game.get("location") != "Home",
+                    "Neutral Site": neutral,
                     "Model Margin": round(model_margin, 2),
                     "Projected Total": round(projected_total, 2),
                     "League Total Baseline": round(league_total, 2),
@@ -432,6 +438,7 @@ def build_current_slate(season=None, week=None, today=None, games=None):
                             "Away": away,
                             "Home": home,
                             "League Total Baseline": round(league_total, 2),
+                            "Neutral Site": neutral,
                         },
                         game.get("challenger_features"),
                     ),

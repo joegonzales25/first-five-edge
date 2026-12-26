@@ -127,6 +127,8 @@ def evaluate_challenger(row, raw_features=None, config=None):
 
     home = str(row.get("Home") or "Home")
     away = str(row.get("Away") or "Away")
+    if row.get("Neutral Site"):
+        features["home_field"] = 0.0
     home_field = safe_number(features.get("home_field")) or 0.0
     rest_adjustment = safe_number(features.get("rest_adjustment")) or 0.0
     margin = (

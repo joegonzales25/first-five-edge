@@ -17,6 +17,16 @@ from nfl_schedule_store import (
 
 
 class ChallengerFeatureTests(unittest.TestCase):
+    def test_divisional_includes_wild_card_and_preserves_bye_team(self):
+        games, plays = self.fixtures()
+        games.loc[4, "game_type"] = "DIV"
+        wc = games.iloc[[2]].assign(game_id="wc", game_type="WC", gameday="2026-09-23", home_team="OTH")
+        snaps = plays[plays.game_id.eq(games.iloc[2].game_id)].assign(game_id="wc", season_type="POST")
+        result = build_feature_frame(pd.concat([games, wc]), pd.concat([plays, snaps]),
+                                     "2026-09-26T12:00Z").iloc[0]
+        self.assertEqual((result.home_games, result.away_games), (3, 2))
+        self.assertEqual((result.home_opponents, result.away_opponents), (2, 1))
+
     def fixtures(self):
         schedule, plays = [], []
         for week, day in ((1, "2026-09-13"), (2, "2026-09-20")):

@@ -1,10 +1,11 @@
-"""Pregame challenger inputs from recent nflverse regular-season plays."""
+"""Pregame challenger inputs from recent nflverse games."""
 
 from datetime import datetime, timezone
 from io import BytesIO
 
 import pandas as pd
 import requests
+import nfl_scope
 
 from nfl_agent import parse_schedule_kickoff
 from nfl_backtest import ModelConfig
@@ -36,7 +37,7 @@ def load_play_by_play(season):
     return frame
 
 
-def valid_plays(pbp):
+def valid_plays(pbp, include_post=False):
     missing = set(COLUMNS) - set(pbp.columns)
     if missing:
         raise ValueError(f"NFL play-by-play missing columns: {sorted(missing)}")
@@ -47,7 +48,8 @@ def valid_plays(pbp):
     result["posteam"] = result["posteam"].replace(ALIASES)
     result["defteam"] = result["defteam"].replace(ALIASES)
     result = result[
-        result["season_type"].eq("REG") & result["play_type"].isin(["pass", "run"])
+        result["season_type"].isin(["REG", "POST"] if include_post else ["REG"])
+        & result["play_type"].isin(["pass", "run"])
         & result["qb_kneel"].eq(0) & result["qb_spike"].eq(0)
         & result["posteam"].notna() & result["defteam"].notna()
     ].copy()
@@ -109,8 +111,10 @@ def build_feature_frame(games, pbp, now=None):
     schedule["home_team"] = schedule.home_team.replace(ALIASES)
     schedule["_kickoff"] = schedule.apply(parse_schedule_kickoff, axis=1)
     schedule["_kickoff"] = pd.to_datetime(schedule["_kickoff"], utc=True, errors="coerce")
-    schedule = schedule[schedule.game_type.eq("REG")].drop_duplicates("game_id")
-    plays = valid_plays(pbp)
+    schedule = nfl_scope.eligible(schedule).drop_duplicates("game_id")
+    plays = valid_plays(pbp, include_post=True)
+    post_ids = schedule.loc[schedule.game_type.isin(nfl_scope.ROUNDS), "game_id"]
+    plays = plays[plays.game_id.isin(post_ids) == plays.season_type.eq("POST")]
     rows = []
     for season in plays.season.dropna().unique():
         season_games = schedule[schedule.season.eq(season)]
@@ -126,10 +130,12 @@ def build_feature_frame(games, pbp, now=None):
         ]
         profiles = {}
         for _, game in targets.iterrows():
+            postseason = game.game_type in nfl_scope.ROUNDS
+            prior = history if postseason else history[history.game_type.eq("REG")]
             for team in (game.away_team, game.home_team):
-                if team not in profiles:
-                    profiles[team] = team_profile(season_plays, history, team)
-            home, away = profiles[game.home_team], profiles[game.away_team]
+                if (team, postseason) not in profiles:
+                    profiles[team, postseason] = team_profile(season_plays, prior, team)
+            home, away = profiles[game.home_team, postseason], profiles[game.away_team, postseason]
             row = {"game_id": str(game.game_id), "as_of": cutoff.isoformat()}
             for side, profile in (("away", away), ("home", home)):
                 for field in COUNTS:
@@ -141,7 +147,7 @@ def build_feature_frame(games, pbp, now=None):
             sacks = [home.get("sacks_forced"), away.get("sacks_allowed"), away.get("sacks_forced"), home.get("sacks_allowed")]
             row["sack_rate_diff"] = (sacks[0] + sacks[1] - sacks[2] - sacks[3]) / 2 if all(value is not None for value in sacks) else None
             config = ModelConfig()
-            row["home_field"] = config.home_field if game.get("location") == "Home" else 0.0
+            row["home_field"] = config.home_field if game.game_type != "SB" and game.get("location") == "Home" else 0.0
             home_rest, away_rest = safe_number(game.get("home_rest")), safe_number(game.get("away_rest"))
             if home_rest is not None and away_rest is not None:
                 row["rest_adjustment"] = (home_rest - away_rest) * config.rest_weight

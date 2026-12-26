@@ -4471,13 +4471,24 @@ def render_nfl_pregame_comparison(row):
     away, home = row.get("Away"), row.get("Home")
     teams, league = analysis["teams"], analysis["league"]
     st.caption(
-        f"{analysis['season']} regular season | As of: {format_snapshot_time(analysis['as_of'])} | "
+        f"{analysis['season']} season | As of: {format_snapshot_time(analysis['as_of'])} | "
         f"Results through: {analysis.get('through') or 'Unavailable'} | Source: {analysis.get('source', 'nflverse')}"
     )
     st.caption("Net passing yards include sack deductions." if is_cfb else
                "Pregame context only; not additional model inputs. Passing yards exclude sack deductions.")
     if row.get("Snapshot Status") == "Locked":
         st.caption("Frozen pregame analysis")
+
+    context = teams.get(away, {}).get("playoff")
+    if context:
+        st.markdown("#### Postseason Matchup")
+        lines = [f"| Metric | {away} | {home} |", "|---|---|---|"]
+        for label in context:
+            values = [teams.get(team, {}).get("playoff", {}).get(label) for team in (away, home)]
+            lines.append(" | ".join([label, *(str(v) if v is not None else "N/A" for v in values)]))
+        st.markdown("\n".join(lines))
+        st.caption("Opponent win %: regular season, weighted by meetings. Records: W-L-T, including "
+                   "completed playoff games against known qualifiers. Run/pass: carries and pass attempts.")
 
     def cell(summary, key, reference=None):
         value = summary.get(key)
@@ -4515,7 +4526,7 @@ def render_nfl_pregame_comparison(row):
             })
         recent_row[f"{side} Last 5 Results"] = results
         if not recent:
-            st.caption(f"{team}: no completed regular-season games before this snapshot.")
+            st.caption(f"{team}: no completed games before this snapshot.")
     st.html(render_last_five_results(recent_row))
 
 
@@ -4534,10 +4545,14 @@ def render_card_signal_badges(row, sport):
 
 
 def render_nfl_card(row, historical=False):
+    import nfl_scope
+    label = nfl_scope.scope(row)
+    round_line = f'<div class="muted">{label}</div>' if label in nfl_scope.ROUNDS.values() else ""
     card_anchor = f"nfl-{game_anchor(row['Game'])}"
     st.html(f"""
     <div id="{card_anchor}" class="game-card">
         {render_card_signal_badges(row, 'NFL')}
+        {round_line}
 
         <div class="game-title">{escape(str(row["Game"]))}</div>
         <div class="muted">{escape(format_game_status_line(row))}</div>
@@ -5440,6 +5455,7 @@ def nfl_slate_from_history(rows):
             {
                 "Sport": "NFL",
                 "Game ID": row.get("game_id"),
+                "Game Scope": row.get("game_scope"),
                 "Season": row.get("season"),
                 "Week": row.get("week"),
                 "Slate Date": row.get("slate_date"),
@@ -5614,6 +5630,7 @@ def nfl_card_status(schedule, snapshot):
 
 
 def nfl_schedule_inventory_slate(schedule_rows, history_rows, feature_rows):
+    import nfl_scope
     if not schedule_rows:
         return nfl_slate_from_history(history_rows)
 
@@ -5737,6 +5754,7 @@ def nfl_schedule_inventory_slate(schedule_rows, history_rows, feature_rows):
         row.update(
             {
                 "Season": schedule.get("season"),
+                "Game Scope": nfl_scope.scope(schedule),
                 "Week": schedule.get("week"),
                 "Slate Date": schedule.get("slate_date"),
                 "Scheduled Kickoff": schedule.get("scheduled_kickoff"),
@@ -5992,6 +6010,7 @@ def separate_experimental(frame):
 
 
 def render_market_performance(sport):
+    import nfl_scope
     prefix = sport.lower()
     try:
         if sport == "CFB":
@@ -6003,8 +6022,12 @@ def render_market_performance(sport):
             report = pd.DataFrame(report_rows)
         else:
             saved = load_sport_market_history(sport, None, None)
-            report = pd.DataFrame(market_report(saved))
             history = safe_load_nfl_history() if sport == "NFL" else load_cbb_history()
+            if sport == "NFL":
+                scopes = {r["game_id"]: nfl_scope.scope(r) for r in history}
+                saved = [{**r, "game_scope": scopes.get(r.get("game_id")) or
+                          decode_context(r.get("market_context")).get("game_scope") or "Unknown"} for r in saved]
+            report = pd.DataFrame(market_report(saved))
     except Exception:
         st.error("Stored market comparisons temporarily unavailable.")
         return
@@ -6056,7 +6079,13 @@ def render_market_performance(sport):
                                     index=versions.index(MODEL_BASELINES[sport]) + 1 if MODEL_BASELINES[sport] in versions else 0,
                                     key=f"{prefix}_market_release")
     version = None if release == "All" else release
+    if sport == "NFL":
+        scope_filter = st.selectbox("Game Scope", nfl_scope.FILTERS, key="nfl_market_scope")
+        saved = [r for r in saved if nfl_scope.matches(r["game_scope"], scope_filter)]
+        history = [r for r in history if nfl_scope.matches(nfl_scope.scope(r), scope_filter)]
     scoped = filter_market_report(report, start, end, version=version)
+    if sport == "NFL" and scope_filter != "All" and not scoped.empty:
+        scoped = scoped[scoped["Game Scope"].map(lambda label: nfl_scope.matches(label, scope_filter))]
     if sport == "CFB" and scope_filter != "All" and not scoped.empty:
         scoped = scoped[scoped["Game Scope"] == scope_filter]
     selected = filter_market_report(scoped, track=track, market=market, result=result, band=band)
@@ -6123,19 +6152,19 @@ def render_market_performance(sport):
                     captured.add(key)
             coverage.append({"Market": name, "Locked Predictions": len(predictions),
                              "With Quote": len(captured), "Without Quote": len(predictions - captured)})
-        st.caption("Date and release scope only | Locked baseline predictions | Missing captures are not backfilled")
+        st.caption("Locked baseline predictions in scope | Missing captures are not backfilled")
         st.dataframe(pd.DataFrame(coverage), hide_index=True, width="stretch")
     with st.expander("Exports", expanded=False):
         if not selected.empty:
             exported = selected.assign(**{"Report Start": start_text, "Report End": end_text, "Report Window": window_filter,
                                           "Track Filter": track, "Market Filter": market,
                                           "Result Filter": result, "Difference Filter": band, "Release Filter": release})
-            if sport == "CFB":
+            if sport in {"CFB", "NFL"}:
                 exported = exported.assign(**{"Scope Filter": scope_filter})
             st.download_button("Download Filtered Market CSV", exported.to_csv(index=False),
                                f"{prefix}_market_filtered.csv", "text/csv", key=f"{prefix}_market_filtered_csv")
         if not paired.empty:
-            st.download_button("Download Matched Spreads CSV", paired.assign(**{"Report Start": start_text, "Report End": end_text, "Report Window": window_filter}).to_csv(index=False),
+            st.download_button("Download Matched Spreads CSV", paired.assign(**{"Report Start": start_text, "Report End": end_text, "Report Window": window_filter, "Scope Filter": scope_filter}).to_csv(index=False),
                                f"{prefix}_market_matched.csv", "text/csv", key=f"{prefix}_market_matched_csv")
         st.caption("All dates and releases | Unfiltered locked comparisons")
         st.download_button("Download Original Market CSV", report.to_csv(index=False),
@@ -6143,6 +6172,7 @@ def render_market_performance(sport):
 
 
 def render_nfl_model_performance():
+    import nfl_scope
     from basketball_boxes import stored_maturity
 
     model_version = MODEL_BASELINES["NFL"]
@@ -6206,6 +6236,8 @@ def render_nfl_model_performance():
         )
 
     selected = all_rows if model_filter == "All" else current_rows
+    scope_filter = st.selectbox("Game Scope", nfl_scope.FILTERS, key="nfl_model_scope")
+    selected = [r for r in selected if nfl_scope.matches(nfl_scope.scope(r), scope_filter)]
     today = datetime.now(ZoneInfo(FALLBACK_TIMEZONE)).date()
     date_rules = {
         "Today": (today, today),
@@ -6278,6 +6310,7 @@ def render_nfl_model_performance():
                             if model_track == "Challenger" and market == "Side" else None,
                             "Slate": row.get("slate_date"),
                             "Week": row.get("week"),
+                            "Game Scope": nfl_scope.scope(row),
                             "Signal": market,
                             "Segment": segment,
                             "Model Track": model_track,
@@ -6353,6 +6386,7 @@ def render_nfl_model_performance():
             else:
                 st.dataframe(paired, hide_index=True, width="stretch")
     with st.expander("NFL Performance History Diagnostics", expanded=False):
+        st.caption("Current release, all dates and rounds")
         metrics = st.columns(4)
         metrics[0].metric("Snapshots", current_summary["snapshots"])
         metrics[1].metric("Completed", current_summary["completed"])
@@ -6363,6 +6397,7 @@ def render_nfl_model_performance():
     with st.expander("Exports", expanded=False):
         if details:
             exported = pd.DataFrame(details).assign(**{"Report Window": window_filter, "Signal Filter": market_filter,
+                                                      "Scope Filter": scope_filter,
                                                       "Segment Filter": segment_filter, "Track Filter": track_filter,
                                                       "Side Confidence Filter": confidence_filter, "Model Filter": model_filter,
                                                       "Report Start": start_date.isoformat() if start_date else "All",
@@ -6377,6 +6412,7 @@ def render_nfl_model_performance():
 
 
 def render_nfl_current(selected_filter_override=None):
+    import nfl_scope
     selected_filter = selected_filter_override or selected_nfl_filter("all")
 
     if selected_filter == "perf":
@@ -6427,9 +6463,11 @@ def render_nfl_current(selected_filter_override=None):
             }
         )
         with controls[1]:
+            labels = {r["week"]: nfl_scope.scope(r) for r in schedule_rows if r.get("season") == selected_season}
             selected_week = st.selectbox(
                 "Week",
                 weeks,
+                format_func=lambda w: labels[w] if labels[w] in nfl_scope.ROUNDS.values() else f"Week {w}",
                 key="nfl_schedule_week",
             )
         selected_schedule_rows = [
@@ -6494,7 +6532,7 @@ def render_nfl_current(selected_filter_override=None):
         st.caption(format_snapshot_caption(history_rows))
         st.divider()
         st.info(
-            "No NFL regular-season matchups are loaded for this selection. "
+            "No NFL matchups are loaded for this selection. "
             "Run the NFL Schedule Sync workflow to refresh the season inventory."
         )
         return

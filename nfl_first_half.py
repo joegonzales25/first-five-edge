@@ -45,7 +45,7 @@ def normalize_events(payload):
     return records
 
 
-def load_history(season, through_week):
+def load_history(season, through_week, playoff_dates=()):
     records = {}
     with requests.Session() as session:
         for year, last_week in ((season - 1, 18), (season, through_week)):
@@ -58,6 +58,18 @@ def load_history(season, through_week):
                 if int(payload.get("season", {}).get("year", -1)) != year or int(payload.get("week", {}).get("number", -1)) != week:
                     raise ValueError("NFL first-half source returned a different season/week")
                 for record in normalize_events(payload):
+                    records[(record["kickoff"], record["away"], record["home"])] = record
+        # Schedule dates avoid ESPN's different postseason week numbering and Pro Bowl.
+        for day in sorted(set(playoff_dates)):
+            try:
+                response = session.get(URL, params={"dates": day.replace("-", ""), "limit": 100}, timeout=15)
+                response.raise_for_status()
+                events = normalize_events(response.json())
+            except (requests.RequestException, ValueError) as exc:
+                print(f"NFL playoff half scores unavailable for {day}: {type(exc).__name__}")
+                continue
+            for record in events:
+                if str(record["kickoff"].tz_convert("America/New_York").date()) == day:
                     records[(record["kickoff"], record["away"], record["home"])] = record
     if not records:
         raise ValueError("NFL first-half source returned no usable quarter scores")

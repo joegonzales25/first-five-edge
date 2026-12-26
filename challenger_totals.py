@@ -10,6 +10,7 @@ import pandas as pd
 
 from cfb_market import decode_context, number
 import nfl_maturity
+import nfl_scope
 
 
 VERSION = "0.1.0-totals-test"
@@ -91,8 +92,6 @@ def attach_total_challenger(slate, games, sport):
     settings = SETTINGS[sport]
     version = nfl_maturity.TOTAL_VERSION if sport == "NFL" else VERSION
     minimum_opponents = settings.get("minimum_opponents", 3)
-    if sport == "NFL" and "game_type" in games:
-        games = games.loc[games.game_type.eq("REG")]
     fits = {}
     predictions = []
     for _, row in slate.iterrows():
@@ -100,14 +99,18 @@ def attach_total_challenger(slate, games, sport):
         day = kickoff.tz_convert("America/New_York").date() if pd.notna(kickoff) else None
         season = row.get("Season")
         season = int(season) if number(season) is not None else None
-        key = (day, season)
+        scope = nfl_scope.scope(row) if sport == "NFL" else row.get("Game Scope")
+        playoff = sport == "NFL" and scope in nfl_scope.ROUNDS.values()
+        key = (day, season, playoff)
         ready = day is not None and season is not None
         if ready and key not in fits:
             history = history_before(games, day, season)
+            if sport == "NFL" and "game_type" in history:
+                history = history[history.game_type.isin(nfl_scope.TYPES if playoff else ["REG"])]
             fits[key] = (history, fit_total_ratings(history, settings["ridge"]))
         projection = None
         status = "Insufficient history"
-        raw_scope = row.get("Game Scope")
+        raw_scope = scope
         scope = raw_scope if isinstance(raw_scope, str) and raw_scope.strip() else "Unknown"
         calculation = {"version": version, "sport": sport, "inputs": "Historical final scores only",
                        "minimum_team_games": settings["minimum_games"], "minimum_opponents": minimum_opponents,

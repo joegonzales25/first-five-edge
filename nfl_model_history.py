@@ -142,6 +142,7 @@ def init_db(connection):
         for row in fetch_rows(connection, "PRAGMA table_info(nfl_model_history)")
     }
     optional_columns = {
+        "game_scope": "TEXT",
         "weather_context": "TEXT",
         "pregame_analysis": "TEXT",
         "first_half_version": "TEXT",
@@ -314,6 +315,7 @@ def prediction_values(row, market_version, model_version, now_text):
         "game_id": str(row.get("Game ID") or ""),
         "season": safe_int(row.get("Season")),
         "week": safe_int(row.get("Week")),
+        "game_scope": row.get("Game Scope"),
         "slate_date": str(row.get("Slate Date") or ""),
         "scheduled_kickoff": row.get("Scheduled Kickoff"),
         "game_time": row.get("Game Time"),

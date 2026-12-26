@@ -119,7 +119,7 @@ def main():
     )
     if not weeks:
         reconcile_sport_markets("NFL")
-        print(f"No NFL regular-season games near {target_date}.")
+        print(f"No NFL games near {target_date}.")
         return 0
 
     totals = {"inserted": 0, "updated": 0, "not_tracked": 0}
@@ -131,7 +131,10 @@ def main():
         except Exception as exc:
             print(f"NFL pregame team statistics unavailable for {year}: {type(exc).__name__}")
         try:
-            half_history[year] = load_half_history(year, max(w for y, w in weeks if y == year))
+            last_week = max(w for y, w in weeks if y == year)
+            dates = games.loc[games.season.eq(year) & games.week.le(last_week)
+                              & games.game_type.ne("REG"), "gameday"].dropna().astype(str)
+            half_history[year] = load_half_history(year, last_week, dates)
         except Exception as exc:
             print(f"NFL first-half data unavailable for {year}: {type(exc).__name__}")
     for season, week in weeks:
@@ -143,8 +146,8 @@ def main():
         )
         if season in half_history:
             slate = attach_first_half(slate, half_history[season])
-        if season in team_stats:
-            slate = attach_pregame_analysis(slate, games, team_stats[season])
+        if season in team_stats or week > 18:
+            slate = attach_pregame_analysis(slate, games, team_stats.get(season, pd.DataFrame()))
         slate = attach_nfl_weather(slate, games)
         slate = attach_market_context(slate, sport="NFL")
         counts = record_nfl_history(

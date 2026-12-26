@@ -16,7 +16,7 @@ def default_season():
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Synchronize a full NFL regular-season schedule into history storage."
+        description="Synchronize the NFL regular season and postseason schedule."
     )
     parser.add_argument(
         "--season",

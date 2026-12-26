@@ -128,7 +128,9 @@ def challenger_details(sport):
             "when supplied. Legacy pace/PROE/drive/weather total diagnostics are not "
             "the independent Challenger Total forecast."
         )
-        parts.append("**Spread maturity | Last five regular-season games**\n\n"
+        parts.append("Playoffs carry forward this season's results, including completed playoff rounds. "
+                     "Neutral sites have no home-field adjustment.\n\n"
+                     "**Spread maturity | Last five games**\n\n"
                      "Grade | Games | Opp. | Plays/unit | Early/unit | QB drops\n"
                      "---|---|---|---|---|---\n" +
                      "\n".join(" | ".join(map(str, level)) for level in nfl_maturity.SPREAD_LEVELS))

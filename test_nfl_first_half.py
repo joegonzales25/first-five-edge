@@ -1,11 +1,34 @@
 import unittest
+from unittest.mock import patch, Mock
+import requests
 
 import pandas as pd
 
-from nfl_first_half import normalize_events, predict, attach_first_half
+from nfl_first_half import normalize_events, predict, attach_first_half, load_history
 
 
 class FirstHalfTests(unittest.TestCase):
+    def test_playoff_dates_use_calendar_year_and_isolate_missing_day(self):
+        def fetch(url, params, timeout):
+            if params["dates"] == "20270109":
+                raise requests.Timeout()
+            response = Mock()
+            response.json.return_value = {"season": {"year": params["dates"]},
+                                          "week": {"number": params.get("week")}}
+            return response
+
+        def events(payload):
+            if payload["season"]["year"] == "20270110":
+                return [{**self.history()[0], "kickoff": pd.Timestamp("2027-01-11T01:00Z")}]
+            return self.history()[:1]
+
+        with patch("nfl_first_half.requests.Session") as session, patch(
+                "nfl_first_half.normalize_events", side_effect=events):
+            session.return_value.__enter__.return_value.get.side_effect = fetch
+            history = load_history(2026, 19, ["2027-01-09", "2027-01-10"])
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[-1]["kickoff"], pd.Timestamp("2027-01-11T01:00Z"))
+
     def history(self):
         return [{"away": "A", "home": "B", "away_half": 3, "home_half": 17,
                  "kickoff": pd.Timestamp("2025-09-01", tz="UTC") + pd.Timedelta(days=i * 7),
