@@ -3571,8 +3571,55 @@ def selected_sport():
     return sport
 
 
+SHOW_LAB_MODES = False
+
+SPORT_ICONS = {
+    "baseball": '<circle r="18"/><path d="M-11-14Q1 0-11 14M11-14Q-1 0 11 14M-9-6l4-2M-7 0h4M-9 6l4 2M9-6L5-8M7 0H3M9 6L5 8"/>',
+    "football": '<g transform="rotate(-38)"><path d="M-21 0Q0-25 21 0Q0 25-21 0Z"/><path d="M-13-7V7M13-7V7M-8 0H8M-5-3V3M0-3V3M5-3V3"/></g>',
+    "basketball": '<g transform="rotate(27)"><circle r="18"/><path d="M0-18V18M-18 0H18M-12-13Q1 0-12 13M12-13Q-1 0 12 13"/></g>',
+    "puck": '<g transform="rotate(-18)"><ellipse cy="-5" rx="18" ry="8"/><path d="M-18-5V6a18 8 0 0 0 36 0V-5M-11 3v7m5-6v8M0 4v9"/></g>',
+    "soccer": '<circle r="18"/><path d="M0-7L7-2L4 6H-4L-7-2Z" fill="currentColor"/><path d="M0-7V-14L-5-17M0-14L5-17M7-2L14-5L14-11M14-5L18-1M4 6L9 12L14 11M9 12L7 16M-4 6L-9 12L-14 11M-9 12L-7 16M-7-2L-14-5V-11M-14-5L-18-1"/>',
+}
+MARKET_TITLES = {
+    "MLB": ("baseball", "#68afff"),
+    "NFL": ("football", "#53dbbd"),
+    "CFB": ("football", "#ffb55d"),
+    "NBA": ("basketball", "#ff905e"),
+    "CBB": ("basketball", "#78baff"),
+    "WNBA": ("basketball", "#ff797d"),
+    "NHL": ("puck", "#9ee4ff"),
+    "MLS": ("soccer", "#99dc85"),
+}
+
+
+def render_market_title(sport):
+    icon, color = MARKET_TITLES[sport]
+    st.html(f"""
+        <style>
+        h1.market-heading {{
+            display: flex; align-items: center; gap: 12px;
+            font-size: 26px; line-height: 1.2; padding: 0.5rem 0;
+        }}
+        .market-heading svg {{ flex: none; width: 40px; height: 40px; }}
+        @media (max-width: 480px) {{
+            h1.market-heading {{ font-size: 22px; gap: 9px; }}
+            .market-heading svg {{ width: 34px; height: 34px; }}
+        }}
+        </style>
+        <h1 class="market-heading">
+            <svg aria-hidden="true" viewBox="-22 -22 44 44" fill="none" stroke="{color}"
+                 style="color:{color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                {SPORT_ICONS[icon]}
+            </svg>
+            {sport} Edge Detector
+        </h1>
+    """)
+
+
 def selected_nfl_mode():
     mode = str(get_query_param("mode") or "current").lower()
+    if mode == "lab" and not SHOW_LAB_MODES:
+        return "current"
     if mode not in ["current", "lab", "perf"]:
         return "current"
     return mode
@@ -6664,13 +6711,14 @@ def render_nfl_model_info_sidebar():
 
 
 def render_nfl_page():
-    st.title("NFL Edge Detector")
+    render_market_title("NFL")
 
     mode = selected_nfl_mode()
     displayed_mode = "current" if mode == "perf" else mode
 
     render_nfl_model_info_sidebar()
-    render_nfl_mode_pills(displayed_mode)
+    if SHOW_LAB_MODES:
+        render_nfl_mode_pills(displayed_mode)
 
     if mode == "current":
         render_nfl_current()
@@ -8000,11 +8048,12 @@ def render_nba_model_info_sidebar():
 
 
 def render_nba_page():
-    st.title("NBA Edge Detector")
+    render_market_title("NBA")
     mode = selected_nfl_mode()
 
     render_nba_model_info_sidebar()
-    render_nba_mode_pills(mode)
+    if SHOW_LAB_MODES:
+        render_nba_mode_pills(mode)
 
     if mode == "current":
         render_nba_current()
@@ -8354,12 +8403,13 @@ def render_cbb_model_info_sidebar():
 
 def render_cbb_page():
     with cbb_load_stage("page_total"):
-        st.title("CBB Edge Detector")
+        render_market_title("CBB")
         mode = selected_nfl_mode()
 
         with cbb_load_stage("sidebar_summary"):
             render_cbb_model_info_sidebar()
-        render_cbb_mode_pills(mode)
+        if SHOW_LAB_MODES:
+            render_cbb_mode_pills(mode)
 
         if mode == "current":
             render_cbb_current()
@@ -9129,7 +9179,7 @@ def render_cfb_model_info_sidebar():
 
 
 def render_cfb_page():
-    st.title("CFB Edge Detector")
+    render_market_title("CFB")
     render_cfb_model_info_sidebar()
     render_cfb_current()
 
@@ -9455,7 +9505,7 @@ def render_mls_model_info_sidebar():
 
 
 def render_mls_page():
-    st.title("MLS Edge Detector")
+    render_market_title("MLS")
     mode = selected_nfl_mode()
 
     render_mls_model_info_sidebar()
@@ -9853,11 +9903,12 @@ def render_nhl_model_info_sidebar():
 
 
 def render_nhl_page():
-    st.title("NHL Edge Detector")
+    render_market_title("NHL")
     mode = selected_nfl_mode()
 
     render_nhl_model_info_sidebar()
-    render_nhl_mode_pills(mode)
+    if SHOW_LAB_MODES:
+        render_nhl_mode_pills(mode)
 
     if mode == "current":
         render_nhl_current()
@@ -9870,7 +9921,7 @@ def render_wnba_model_info_sidebar():
 
 
 def render_wnba_page():
-    st.title("WNBA Edge Detector")
+    render_market_title("WNBA")
     mode = selected_nfl_mode()
 
     render_wnba_model_info_sidebar()
@@ -9998,7 +10049,7 @@ if active_sport != "MLB":
     st.info(f"{active_sport} module is coming soon.")
     st.stop()
 
-st.title("MLB Edge Detector")
+render_market_title("MLB")
 
 render_model_info_sidebar("MLB")
 timezone_label = "local" if timezone_detected else "Eastern fallback"
