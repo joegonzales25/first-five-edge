@@ -9,11 +9,12 @@ import numpy as np
 import pandas as pd
 
 from cfb_market import decode_context, number
+import nfl_maturity
 
 
 VERSION = "0.1.0-totals-test"
 SETTINGS = {
-    "NFL": {"minimum_games": 4, "ridge": 6.0},
+    "NFL": {"minimum_games": 2, "minimum_opponents": 2, "ridge": 6.0},
     "CFB": {"minimum_games": 4, "ridge": 8.0},
     "NBA": {"minimum_games": 6, "ridge": 12.0},
     "CBB": {"minimum_games": 6, "ridge": 10.0},
@@ -88,6 +89,10 @@ def attach_total_challenger(slate, games, sport):
     if slate.empty:
         return slate
     settings = SETTINGS[sport]
+    version = nfl_maturity.TOTAL_VERSION if sport == "NFL" else VERSION
+    minimum_opponents = settings.get("minimum_opponents", 3)
+    if sport == "NFL" and "game_type" in games:
+        games = games.loc[games.game_type.eq("REG")]
     fits = {}
     predictions = []
     for _, row in slate.iterrows():
@@ -104,8 +109,8 @@ def attach_total_challenger(slate, games, sport):
         status = "Insufficient history"
         raw_scope = row.get("Game Scope")
         scope = raw_scope if isinstance(raw_scope, str) and raw_scope.strip() else "Unknown"
-        calculation = {"version": VERSION, "sport": sport, "inputs": "Historical final scores only",
-                       "minimum_team_games": settings["minimum_games"], "minimum_opponents": 3,
+        calculation = {"version": version, "sport": sport, "inputs": "Historical final scores only",
+                       "minimum_team_games": settings["minimum_games"], "minimum_opponents": minimum_opponents,
                        "ridge": settings["ridge"], "training_before_et": str(day), "confidence": "Uncalibrated",
                        "game_scope": scope}
         if ready:
@@ -115,7 +120,13 @@ def attach_total_challenger(slate, games, sport):
                                home_games=counts.get(home, 0), away_opponents=len(opponents.get(away, ())),
                                home_opponents=len(opponents.get(home, ())))
             enough = (means is not None and min(counts.get(away, 0), counts.get(home, 0)) >= settings["minimum_games"]
-                      and min(len(opponents.get(away, ())), len(opponents.get(home, ()))) >= 3)
+                      and min(len(opponents.get(away, ())), len(opponents.get(home, ()))) >= minimum_opponents)
+            if sport == "NFL" and enough:
+                for side in ("away", "home"):
+                    calculation[f"{side}_maturity"] = nfl_maturity.total_grade(
+                        calculation[f"{side}_games"], calculation[f"{side}_opponents"])
+                calculation["maturity"] = nfl_maturity.matchup(
+                    calculation["away_maturity"], calculation["home_maturity"])
             if enough:
                 away_points = means[0] + offense[away] + defense[home]
                 home_points = means[1] + offense[home] + defense[away]
@@ -126,7 +137,7 @@ def attach_total_challenger(slate, games, sport):
                                    away_offense=offense[away], away_opponent_defense=defense[home],
                                    home_offense=offense[home], home_opponent_defense=defense[away],
                                    projected_away_points=away_points, projected_home_points=home_points)
-        predictions.append({"Challenger Total Version": VERSION, "Challenger Total Status": status,
+        predictions.append({"Challenger Total Version": version, "Challenger Total Status": status,
                             "Challenger Total Projection": projection,
                             "Challenger Total Calculation": json.dumps(calculation, allow_nan=False, sort_keys=True)})
     result = slate.copy()
@@ -207,9 +218,11 @@ def record_total_predictions(connection, sport, slate, slate_date, market_versio
             continue
         kickoff = pd.to_datetime(row.get("Scheduled Kickoff", row.get("Sort Date")), utc=True, errors="coerce")
         version = TOTAL if sport in PARAMS and row.get("Challenger Total Version") == TOTAL else VERSION
+        if sport == "NFL" and row.get("Challenger Total Version") == nfl_maturity.TOTAL_VERSION:
+            version = nfl_maturity.TOTAL_VERSION
         key = (sport, str(game_id), model_version, market_version, version)
         prior = []
-        if sport in PARAMS:
+        if sport in PARAMS or sport == "NFL":
             prior = rows(connection.execute("""SELECT * FROM challenger_total_predictions
                 WHERE sport=? AND game_id=? AND model_version=? AND market_version=? LIMIT 1""", key[:4]))
             if prior:

@@ -138,7 +138,7 @@ class NflScheduleStoreTests(unittest.TestCase):
         )
 
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["readiness"], "Model Ready")
+        self.assertEqual(rows[0]["readiness"], "Insufficient history")
         self.assertEqual(rows[0]["core_available"], 5)
         self.assertEqual(rows[0]["as_of"], "2026-09-09T12:00:00+00:00")
 

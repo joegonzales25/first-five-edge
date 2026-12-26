@@ -9,9 +9,10 @@ import requests
 from nfl_agent import parse_schedule_kickoff
 from nfl_backtest import ModelConfig
 from nfl_challenger import CORE_FEATURES, safe_number
+from nfl_maturity import COUNTS
 
-FEATURE_VERSION = "0.2.0-pbp"
-FEATURE_SOURCE = "nflverse-pbp-last5-v1"
+FEATURE_VERSION = "0.3.0-pbp"
+FEATURE_SOURCE = "nflverse-pbp-last5-v2"
 PBP_URL = "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.csv.gz"
 COLUMNS = (
     "game_id", "play_id", "season", "season_type", "posteam", "defteam",
@@ -71,9 +72,14 @@ def team_profile(plays, history, team):
     sample = plays[plays.game_id.astype(str).isin(ids)]
     own = sample[sample.posteam == team]
     opponent = sample[sample.defteam == team]
-    # Both offense and defense must cover at least two completed games.
-    if own.game_id.nunique() < 2 or opponent.game_id.nunique() < 2:
+    # Only count games represented on both sides of the ball.
+    covered = set(own.loc[own.epa.notna(), "game_id"]) & set(opponent.loc[opponent.epa.notna(), "game_id"])
+    if len(covered) < 2:
         return {}
+    own = own[own.game_id.isin(covered)]
+    opponent = opponent[opponent.game_id.isin(covered)]
+    played = recent[recent.game_id.isin(covered)]
+    opponents = (set(played.away_team) | set(played.home_team)) - {team}
     offense_epa = mean_with_sample(own.epa, 60)
     defense_epa = mean_with_sample(opponent.epa, 60)
     early_offense = mean_with_sample(own.loc[own.down.isin([1, 2]), "epa"].dropna().gt(0).astype(float), 40)
@@ -82,6 +88,11 @@ def team_profile(plays, history, team):
     defensive_dropbacks = opponent[opponent.qb_dropback == 1]
     difference = lambda a, b: a - b if a is not None and b is not None else None
     return {
+        "sample_games": len(covered), "sample_opponents": len(opponents),
+        "sample_offense": int(own.epa.count()), "sample_defense": int(opponent.epa.count()),
+        "sample_early_offense": int(own.loc[own.down.isin([1, 2]), "epa"].count()),
+        "sample_early_defense": int(opponent.loc[opponent.down.isin([1, 2]), "epa"].count()),
+        "sample_dropbacks": int(dropbacks.qb_epa.count()),
         "net_epa": difference(offense_epa, defense_epa),
         "early_success": difference(early_offense, early_defense),
         "qb_epa": mean_with_sample(dropbacks.qb_epa, 30),
@@ -120,6 +131,9 @@ def build_feature_frame(games, pbp, now=None):
                     profiles[team] = team_profile(season_plays, history, team)
             home, away = profiles[game.home_team], profiles[game.away_team]
             row = {"game_id": str(game.game_id), "as_of": cutoff.isoformat()}
+            for side, profile in (("away", away), ("home", home)):
+                for field in COUNTS:
+                    row[f"{side}_{field}"] = profile.get(f"sample_{field}")
             for feature, metric in (("net_epa_diff", "net_epa"), ("early_down_success_diff", "early_success"),
                                     ("qb_epa_diff", "qb_epa"), ("explosive_play_diff", "explosive")):
                 h, a = home.get(metric), away.get(metric)

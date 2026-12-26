@@ -201,14 +201,14 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     if total is not None and market_total is not None and abs(total - market_total) > 1e-9:
         total_edge = f"{'Over' if total > market_total else 'Under'}<br>{points(market_total)}"
     spread_grade = total_grade = None
-    if sport in {"NBA", "CBB", "WNBA"} and not pending:
+    if sport in {"NBA", "CBB", "WNBA", "NFL"} and not pending:
         if challenger_margin is not None:
             if number(challenger.get("model_margin")) is not None:
                 spread_grade = stored_maturity(challenger) or stored_maturity(challenger.get("calculation"))
             elif saved.get("challenger_status") == "Tracked":
                 spread_grade = stored_maturity(saved.get("challenger_calculation"))
             else:
-                spread_grade = stored_maturity(row.get("Challenger Calculation"))
+                spread_grade = stored_maturity(row.get("Challenger Features" if sport == "NFL" else "Challenger Calculation"))
         if challenger_total is not None:
             total_grade = stored_maturity(total_challenger.get("calculation"))
     maturity_note = ""

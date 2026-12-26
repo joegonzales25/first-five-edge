@@ -15,6 +15,7 @@ from challenger_totals import (VERSION, SETTINGS, attach_total_challenger, histo
 from cfb_market import decode_context
 from market_forward import load_market_snapshots, market_report
 from game_card_comparison import render_comparison_table
+import nfl_maturity
 
 
 def games():
@@ -35,13 +36,21 @@ def slate():
 
 
 class TotalModelTests(unittest.TestCase):
+    def test_nfl_minimum_and_regular_season_only(self):
+        for count, grade in ((3, None), (4, "D"), (12, "C")):
+            history = games().assign(game_type="POST")
+            history.loc[:count - 1, "game_type"] = "REG"
+            result = attach_total_challenger(slate(), history, "NFL").iloc[0]
+            self.assertEqual(json.loads(result["Challenger Total Calculation"]).get("maturity"), grade)
+            self.assertEqual(pd.isna(result["Challenger Total Projection"]), grade is None)
+
     def test_all_five_sports_have_independent_total_projection_and_no_grade(self):
         for sport in SETTINGS:
             with self.subTest(sport=sport):
                 result = attach_total_challenger(slate(), games(), sport).iloc[0]
                 self.assertEqual(result["Challenger Total Status"], "Tracked")
                 self.assertGreater(result["Challenger Total Projection"], 0)
-                self.assertEqual(result["Challenger Total Version"], VERSION)
+                self.assertEqual(result["Challenger Total Version"], nfl_maturity.TOTAL_VERSION if sport == "NFL" else VERSION)
                 self.assertEqual(result["Model Margin"], 3)
                 self.assertEqual(result["Projected Total"], 145)
                 calculation = json.loads(result["Challenger Total Calculation"])
@@ -109,6 +118,14 @@ class TotalStorageTests(unittest.TestCase):
         with patch("market_forward.fetch_completed_scores", return_value=None):
             record_total_predictions(self.connection, sport, pd.DataFrame([row or self.prediction]),
                                      "2026-11-01", "market", "baseline", now)
+
+    def test_nfl_upgrade_preserves_existing_total(self):
+        self.record("NFL")
+        self.record("NFL", {**self.prediction, "Challenger Total Version": nfl_maturity.TOTAL_VERSION,
+                            "Challenger Total Projection": 200}, now="2026-11-01T17:00Z")
+        records = load_total_records(self.connection, "NFL")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["projected_total"], self.prediction["Challenger Total Projection"])
 
     def test_frozen_version_and_quote_settle_without_replacing_spread(self):
         self.record()

@@ -6143,6 +6143,8 @@ def render_market_performance(sport):
 
 
 def render_nfl_model_performance():
+    from basketball_boxes import stored_maturity
+
     model_version = MODEL_BASELINES["NFL"]
     market_version = MARKET_RELEASES["NFL"]
     all_rows = safe_load_nfl_history()
@@ -6272,6 +6274,8 @@ def render_nfl_model_performance():
                         continue
                     details.append(
                         {
+                            "Challenger Maturity": stored_maturity(row.get("challenger_features"))
+                            if model_track == "Challenger" and market == "Side" else None,
                             "Slate": row.get("slate_date"),
                             "Week": row.get("week"),
                             "Signal": market,
@@ -6328,6 +6332,8 @@ def render_nfl_model_performance():
                         }
                     )
 
+    if any(item["Challenger Maturity"] == "D" for item in details):
+        details = separate_experimental(pd.DataFrame(details)).to_dict("records")
     if details:
         st.caption("Outright winner / internal scoring baseline / halftime leader | No sportsbook spreads or totals | Confidence filter applies to Side only")
         st.html(performance_cards_html(pd.DataFrame(details), "model"))
@@ -8340,6 +8346,44 @@ def render_game_card_comparison(row, sport):
     return render_comparison_table(row, sport, contexts)
 
 
+def render_nfl_maturity(row, matches):
+    spread = nfl_challenger_features(row)
+    total = {}
+    for item in matches:
+        if item.get("track") != "Challenger":
+            continue
+        context = decode_context(item.get("market_context"))
+        try:
+            data = json.loads(context.get("calculation") or "{}")
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if context.get("component") == "total":
+            total = data
+        elif data:
+            spread = data
+    if not spread.get("maturity") and not total.get("maturity"):
+        return
+    st.markdown("### Challenger Data Maturity")
+    metrics = []
+    for sample, fields in (
+        (spread, (("Recent games", "games"), ("Recent opponents", "opponents"),
+                  ("Offensive plays", "offense"), ("Defensive plays", "defense"),
+                  ("Early downs (offense)", "early_offense"), ("Early downs (defense)", "early_defense"),
+                  ("Team QB dropbacks", "dropbacks"), ("Spread grade", "maturity"))),
+        (total, (("Season games", "games"), ("Season opponents", "opponents"), ("Total grade", "maturity"))),
+    ):
+        if sample.get("maturity"):
+            for label, key in fields:
+                values = [sample.get(f"{side}_{key}") for side in ("away", "home")]
+                display = [f"{v:g}" if isinstance(v, (float, int)) else str(v or "-") for v in values]
+                metrics.append(" | ".join([label, *display]))
+    st.markdown(f"Metric | {row.get('Away')} | {row.get('Home')}\n---|---|---\n" + "\n".join(metrics))
+    st.caption(f"Spread: {spread.get('maturity') or '-'} | Total: {total.get('maturity') or '-'} "
+               "| Lower team grade applies. D is tracking only.")
+
+
 def render_sport_market_comparison(row, sport):
     if sport == "CFB":
         render_cfb_market_comparison(row)
@@ -8349,6 +8393,8 @@ def render_sport_market_comparison(row, sport):
         st.caption("Stored market comparisons temporarily unavailable.")
         return
     matches = [item for item in saved if str(item.get("game_id")) == str(row.get("Game ID"))]
+    if sport == "NFL":
+        render_nfl_maturity(row, matches)
     if not matches and sport != "CFB":
         st.markdown("### Model vs Market")
         st.caption("No pregame market quote captured.")

@@ -33,10 +33,14 @@ class NflChallengerTests(unittest.TestCase):
                 "sack_rate_diff": 0.03,
                 "explosive_play_diff": 0.04,
                 "dvoa_diff": 0.10,
+                **{f"{side}_{key}": value for side in ("away", "home")
+                   for key, value in dict(games=3, opponents=3, offense=160, defense=155,
+                                          early_offense=90, early_defense=90, dropbacks=80).items()},
             },
         )
 
         self.assertEqual(values["Challenger Status"], "Tracked")
+        self.assertEqual(values["Challenger Maturity"], "C")
         self.assertEqual(values["Challenger Predicted Winner"], "HME")
         self.assertNotEqual(values["Challenger Side Edge"], "Not Tracked")
         self.assertEqual(values["Challenger Features"]["dvoa_diff"], 0.10)

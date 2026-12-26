@@ -132,7 +132,22 @@ class ChallengerFeatureTests(unittest.TestCase):
         for feature in CORE_FEATURES:
             self.assertAlmostEqual(restored[feature], frame.iloc[0][feature])
         result = evaluate_challenger({"Home": "HME", "Away": "AWY"}, restored.to_dict())
+        self.assertEqual(restored["away_opponents"], 1)
+        self.assertEqual(result["status"], "Insufficient history")
+        self.assertIsNone(result["model_margin"])
+
+    def test_second_opponent_qualifies_for_tracking(self):
+        games, plays = self.fixtures()
+        games.loc[games.game_id.str.contains("2026_02"), "home_team"] = "NEW"
+        for field in ("posteam", "defteam"):
+            plays.loc[plays.game_id.str.contains("2026_02") & plays[field].eq("OPP"), field] = "NEW"
+        frame = build_feature_frame(games, plays, "2026-09-27T12:00:00Z")
+        from nfl_challenger import attach_features
+        result = evaluate_challenger({}, attach_features(games, frame).iloc[-1]["challenger_features"])
         self.assertEqual(result["status"], "Tracked")
+        self.assertEqual(result["features"]["maturity"], "D")
+        self.assertEqual(result["features"]["away_early_defense"], 80)
+        self.assertEqual(result["features"]["home_dropbacks"], 120)
         self.assertEqual(result["scoring_edge"], "Neutral Scoring Environment")
 
     def test_collection_failure_does_not_stop_snapshot(self):

@@ -8,6 +8,7 @@ from model_info import MODEL_DETAILS, MODEL_NAMES, model_info_markdown
 from challenger_totals import SETTINGS, VERSION as TOTAL_VERSION
 from cbb_challenger import VERSION as CBB_SPREAD_VERSION
 from nfl_challenger import CHALLENGER_MODEL_VERSION as NFL_SPREAD_VERSION
+import nfl_maturity
 
 
 class ModelInfoTests(unittest.TestCase):
@@ -37,8 +38,9 @@ class ModelInfoTests(unittest.TestCase):
     def test_independent_challenger_versions_and_history_requirements(self):
         for sport, settings in SETTINGS.items():
             text = model_info_markdown(sport, "baseline-version")
-            self.assertIn(TOTAL_VERSION, text)
-            self.assertIn(f"Requires {settings['minimum_games']} games and three opponents", text)
+            self.assertIn(nfl_maturity.TOTAL_VERSION if sport == "NFL" else TOTAL_VERSION, text)
+            opponents = "two" if sport == "NFL" else "three"
+            self.assertIn(f"Requires {settings['minimum_games']} games and {opponents} opponents", text)
             self.assertIn("No confidence grade is assigned", text)
         self.assertIn(NFL_SPREAD_VERSION, model_info_markdown("NFL", "baseline"))
         self.assertIn(CBB_SPREAD_VERSION, model_info_markdown("CBB", "baseline"))

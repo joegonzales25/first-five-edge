@@ -120,6 +120,7 @@ def challenger_details(sport):
                      ". The lower team grade applies. D is experimental tracking only. "
                      "Maturity measures sample size, not confidence or win probability.")
     if sport == "NFL":
+        import nfl_maturity
         parts.append(
             f"**Spread | {NFL_SPREAD_VERSION}**: Net EPA/play, early-down success, "
             "QB EPA/dropback, sack-rate matchup, and explosive-play rate differences "
@@ -127,6 +128,14 @@ def challenger_details(sport):
             "when supplied. Legacy pace/PROE/drive/weather total diagnostics are not "
             "the independent Challenger Total forecast."
         )
+        parts.append("**Spread maturity | Last five regular-season games**\n\n"
+                     "Grade | Games | Opp. | Plays/unit | Early/unit | QB drops\n"
+                     "---|---|---|---|---|---\n" +
+                     "\n".join(" | ".join(map(str, level)) for level in nfl_maturity.SPREAD_LEVELS))
+        parts.append("**Total maturity | Season games / distinct opponents**: " +
+                     ", ".join(f"{g}: {n}/{o}" for g, n, o in nfl_maturity.TOTAL_LEVELS) +
+                     ". Each market uses the lower team grade. D is tracking only. "
+                     "Data maturity is not confidence. QB samples cover the team, not a confirmed starter.")
     elif sport == "CBB":
         parts.append(
             f"**Spread | {CBB_SPREAD_VERSION}**: Joint opponent-adjusted ratings from "
@@ -138,11 +147,13 @@ def challenger_details(sport):
         parts.append("**Spread**: No independent Challenger spread model is currently deployed.")
     if sport in SETTINGS:
         minimum = SETTINGS[sport]["minimum_games"]
+        opponents = "two" if sport == "NFL" else "three"
+        version = nfl_maturity.TOTAL_VERSION if sport == "NFL" else TOTAL_VERSION
         parts.append(
-            f"**Total | {TOTAL_VERSION}**: Independent opponent-adjusted offense/defense "
+            f"**Total | {version}**: Independent opponent-adjusted offense/defense "
             "scoring coefficients, fitted to same-season final scores before the game's "
             "Eastern calendar date. Ridge shrinkage anchors sparse schedules to seasonal "
-            f"away/home scoring averages. Requires {minimum} games and three opponents "
+            f"away/home scoring averages. Requires {minimum} games and {opponents} opponents "
             "per team. No baseline projection or sportsbook price is a fitting input. "
             "No confidence grade is assigned; insufficient history leaves it unavailable. "
             "No injury, weather, measured-pace, or possession adjustment is included."

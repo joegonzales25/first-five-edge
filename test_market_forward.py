@@ -216,17 +216,20 @@ class MarketForwardTests(unittest.TestCase):
     def test_nfl_panels_label_tracks_and_reuse_metric_value_tables(self):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
-        functions = {"render_sport_market_comparison", "render_cfb_market_comparison"}
+        functions = {"render_sport_market_comparison", "render_cfb_market_comparison",
+                     "render_nfl_maturity", "nfl_challenger_features"}
         source = "import streamlit as st\nimport pandas as pd\nfrom cfb_market import decode_context,comparison_rows\nformat_snapshot_time=str\n"
         source += "\n".join(ast.unparse(n) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in functions)
         source += "\nMODEL_BASELINES={'NFL':'baseline'}\nMARKET_RELEASES={'NFL':'market'}\n"
         source += "saved=" + repr([{"game_id": "1", "track": track, "market_context": json.dumps({**context(), "model_margin": 2, "projected_total": 49 if track == "Baseline" else None})} for track in ("Baseline", "Challenger")]) + "\n"
+        source += "import json\nsaved[1]['market_context']=json.dumps(dict(json.loads(saved[1]['market_context']), calculation=json.dumps({'maturity':'D','away_games':2,'home_games':5})))\n"
         source += "load_sport_market_history=lambda *args:saved\nrender_sport_market_comparison(" + repr(self.row) + ", 'NFL')\n"
         app = AppTest.from_string(source).run()
         self.assertEqual(len(app.exception), 0)
         text = "\n".join(m.value for m in app.markdown)
         self.assertIn("Model vs Market: Baseline", text)
         self.assertIn("Model vs Market: Challenger", text)
+        self.assertIn("Recent games | 2 | 5", text)
         self.assertEqual(text.count("| Metric | Value |"), 3)
 
 

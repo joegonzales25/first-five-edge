@@ -6,7 +6,9 @@ from pathlib import Path
 import pandas as pd
 
 
-CHALLENGER_MODEL_VERSION = "0.1.0-test"
+from nfl_maturity import SAMPLE_FIELDS, SPREAD_VERSION, matchup, spread_grade
+
+CHALLENGER_MODEL_VERSION = SPREAD_VERSION
 CORE_FEATURES = (
     "net_epa_diff",
     "early_down_success_diff",
@@ -117,6 +119,11 @@ def evaluate_challenger(row, raw_features=None, config=None):
     }
     if available < required:
         return base
+    for side in ("away", "home"):
+        features[f"{side}_maturity"] = spread_grade(features, side)
+    features["maturity"] = matchup(features["away_maturity"], features["home_maturity"])
+    if not features["maturity"]:
+        return {**base, "status": "Insufficient history"}
 
     home = str(row.get("Home") or "Home")
     away = str(row.get("Away") or "Away")
@@ -181,6 +188,7 @@ def challenger_row_values(row, raw_features=None):
         "Challenger Model Version": result["version"],
         "Challenger Status": result["status"],
         "Challenger Coverage": result["coverage"],
+        "Challenger Maturity": result["features"].get("maturity"),
         "Challenger Model Signal": result["model_signal"],
         "Challenger Side Edge": result["side_edge"],
         "Challenger Predicted Winner": result["predicted_winner"],
@@ -213,7 +221,7 @@ def load_feature_file(path):
 def attach_features(games, feature_frame):
     feature_columns = [
         column
-        for column in (*CORE_FEATURES, *OPTIONAL_FEATURES)
+        for column in (*CORE_FEATURES, *OPTIONAL_FEATURES, *SAMPLE_FIELDS)
         if column in feature_frame.columns
     ]
     feature_map = {

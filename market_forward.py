@@ -74,6 +74,8 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
             if track == "Challenger" and margin is not None and sport in {"NBA", "CBB", "WNBA"}:
                 from basketball_boxes import stored_maturity
                 paired["maturity"] = stored_maturity(stored.get("challenger_calculation"))
+            if sport == "NFL" and track == "Challenger" and margin is not None:
+                paired["calculation"] = stored.get("challenger_features")
             if track == "Challenger" and track_version == total_version:
                 paired.update(component="total", prediction_as_of=stored.get("challenger_total_created_at"),
                               calculation=stored.get("challenger_total_calculation"), game_scope=row.get("Game Scope"))
@@ -223,7 +225,7 @@ def market_report(records):
                 away = number(saved.get("away_score"))
                 error = abs(actual + away - context["projected_total"]) if actual is not None and away is not None and str(saved.get("status")).lower().startswith("final") else None
                 extra = {"Component": "Challenger Total", "Game Scope": context.get("game_scope") or "Unknown", "Total Error": error}
-            if saved.get("sport") in {"NBA", "CBB", "WNBA"} and saved.get("track") == "Challenger":
+            if saved.get("sport") in {"NBA", "CBB", "WNBA", "NFL"} and saved.get("track") == "Challenger":
                 from basketball_boxes import stored_maturity
                 extra["Challenger Maturity"] = stored_maturity(context) or stored_maturity(context.get("calculation"))
             report.append({"Sport": saved.get("sport"), "Slate": saved.get("slate_date"),

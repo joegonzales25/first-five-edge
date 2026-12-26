@@ -172,7 +172,8 @@ def model_rows(sport, saved):
                "Market": "Side", "Evaluation Basis": "Outright winner",
                "Pick": saved.get("challenger_predicted_winner"), "Picked Team": saved.get("challenger_predicted_winner"),
                "Confidence": saved.get("challenger_confidence"),
-               "Challenger Maturity": stored_maturity(saved.get("challenger_calculation")) if sport == "CBB" else None,
+               "Challenger Maturity": stored_maturity(saved.get("challenger_features") if sport == "NFL"
+                                                     else saved.get("challenger_calculation")),
                "Result": saved.get("challenger_side_result") or "Pending",
                "Model Projection": saved.get("challenger_model_margin"),
                "Prediction As Of": saved.get("challenger_created_at") or saved.get("created_at"),
@@ -198,7 +199,7 @@ def market_rows(sport, saved):
         base = base_row(sport, saved, saved.get("track", "Baseline"), saved.get("track_version"))
         item = {**base, **comparison, "Evaluation Basis": "Market comparison",
                 "Pick": comparison["Comparison"], "Confidence": None}
-        if sport in {"NBA", "WNBA", "CBB"} and saved.get("track") == "Challenger":
+        if sport in {"NBA", "WNBA", "CBB", "NFL"} and saved.get("track") == "Challenger":
             item["Challenger Maturity"] = stored_maturity(context) or stored_maturity(context.get("calculation"))
         projection, line = number(item.get("Model Projection")), number(item.get("Market Line"))
         if comparison["Market"] == "Spread" and projection is not None and line is not None:
@@ -429,7 +430,7 @@ Report date (ET): {report_date}
 Slate window (ET): {start} through {end}
 Generated (UTC): {now}
 
-Challenger Maturity is the weaker basketball team's pregame sample grade, not confidence.
+Challenger Maturity is the weaker team's pregame sample grade, not confidence. NFL spread and total grades are independent.
 D is experimental tracking only. Matched summaries use the Challenger grade on both sides.
 Blank means no stored maturity; older forecasts are not regraded.
 
