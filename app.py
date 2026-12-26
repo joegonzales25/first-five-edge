@@ -133,10 +133,10 @@ SPORT_CONFIG = {
     "NFL": {"enabled": True},
     "WNBA": {"enabled": True},
     "NBA": {"enabled": True},
-    "NHL": {"enabled": True},
+    "NHL": {"enabled": True, "show_pill": False},
     "CBB": {"enabled": True},
     "CFB": {"enabled": True},
-    "MLS": {"enabled": True},
+    "MLS": {"enabled": True, "show_pill": False},
 }
 
 team_logo_map = {
@@ -821,7 +821,7 @@ st.markdown("""
 
 .wnba-filter-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--filter-count), minmax(0, 1fr));
     gap: 12px;
     margin: 12px 0 24px;
 }
@@ -987,19 +987,22 @@ st.markdown("""
 @media (max-width: 640px) {
     .mlb-filter-grid,
     .wnba-filter-grid {
-        grid-template-columns: repeat(6, minmax(44px, 1fr));
         gap: 6px;
     }
 
     .mlb-filter-card,
     .wnba-filter-card {
         min-height: 44px;
-        padding: 8px 4px;
+        padding: 8px 2px;
         border-radius: 12px;
         justify-content: center;
         text-align: center;
         font-size: 12px;
         white-space: pre-line;
+    }
+
+    @media (max-width: 340px) {
+        .mlb-filter-card, .wnba-filter-card { font-size: 11px; }
     }
 
     .secondary-filter-grid {
@@ -3874,6 +3877,11 @@ def selected_wnba_view(default_view="all"):
     return view
 
 
+def render_view_grid(pills):
+    # All occupies the first row; the remaining filters share the second.
+    st.html(f'<div class="wnba-filter-grid" style="--filter-count:{len(pills) - 1}">{"".join(pills)}</div>')
+
+
 def render_wnba_view_pills(active_view):
     options = [
         ("All", "all"),
@@ -3892,7 +3900,7 @@ def render_wnba_view_pills(active_view):
             f'<a class="{" ".join(classes)}" href="{query_link({"sport": "WNBA", "mode": "current", "view": value, "filter": None})}">'
             f'{escape(label)}</a>'
         )
-    st.html(f'<div class="wnba-filter-grid">{"".join(pills)}</div>')
+    render_view_grid(pills)
 
 
 def render_nba_mode_pills(active_mode):
@@ -3958,7 +3966,7 @@ def render_nba_view_pills(active_view):
             f'<a class="{" ".join(classes)}" href="{query_link({"sport": "NBA", "mode": "current", "view": value, "filter": None})}">'
             f'{escape(label)}</a>'
         )
-    st.html(f'<div class="wnba-filter-grid">{"".join(pills)}</div>')
+    render_view_grid(pills)
 
 
 def render_cbb_mode_pills(active_mode):
@@ -4024,7 +4032,7 @@ def render_cbb_view_pills(active_view):
             f'<a class="{" ".join(classes)}" href="{query_link({"sport": "CBB", "mode": "current", "view": value, "filter": None})}">'
             f'{escape(label)}</a>'
         )
-    st.html(f'<div class="wnba-filter-grid">{"".join(pills)}</div>')
+    render_view_grid(pills)
 
 
 def selected_cfb_view(default_view="all"):
@@ -4061,7 +4069,7 @@ def render_cfb_view_pills(active_view):
             f'{query_link({"sport": "CFB", "mode": "current", "view": value, "filter": None})}">'
             f"{escape(label)}</a>"
         )
-    st.html(f'<div class="wnba-filter-grid">{"".join(pills)}</div>')
+    render_view_grid(pills)
 
 
 def selected_mls_view(default_view="all"):
@@ -4101,7 +4109,7 @@ def render_mls_view_pills(active_view):
             f'<a class="{" ".join(classes)}" href="{query_link({"sport": "MLS", "mode": "current", "view": value, "filter": None})}">'
             f'{escape(label)}</a>'
         )
-    st.html(f'<div class="wnba-filter-grid">{"".join(pills)}</div>')
+    render_view_grid(pills)
 
 
 def render_nhl_mode_pills(active_mode):
@@ -4165,12 +4173,14 @@ def render_nhl_view_pills(active_view):
             f'<a class="{" ".join(classes)}" href="{query_link({"sport": "NHL", "mode": "current", "view": value, "filter": None})}">'
             f'{escape(label)}</a>'
         )
-    st.html(f'<div class="wnba-filter-grid">{"".join(pills)}</div>')
+    render_view_grid(pills)
 
 
 def render_sport_picker(active_sport):
     pills = []
     for sport, config in SPORT_CONFIG.items():
+        if not config.get("show_pill", True):
+            continue
         classes = ["sport-pill"]
         if sport == active_sport:
             classes.append("active")
