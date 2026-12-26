@@ -9810,6 +9810,12 @@ max_slate_date = default_slate_date + timedelta(days=1)
 
 active_sport = selected_sport()
 render_sport_picker(active_sport)
+if get_query_param("reports") == "1":
+    from reports_ui import render_reports
+    st.sidebar.link_button("Back to Games", f"?sport={active_sport}", icon=":material/arrow_back:")
+    render_reports()
+    st.stop()
+st.sidebar.link_button("Reports", f"?sport={active_sport}&reports=1", icon=":material/assessment:")
 
 if active_sport == "NFL":
     render_nfl_page()

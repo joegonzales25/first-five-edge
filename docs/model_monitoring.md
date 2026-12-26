@@ -1,0 +1,105 @@
+# Daily and Weekly Model Monitoring
+
+## Access
+
+Open **Reports** in the app sidebar from any sport. Select the report date
+(Eastern), Daily or Weekly, and a sport. Download the combined results CSV or
+the ZIP package. Archives come from the same configured history backend as
+MLB; the deployed app and workflows must use the same Turso database.
+
+GitHub Actions also keeps a backup under **Daily Model Monitoring > completed
+run > Artifacts** for 90 days. The scheduled job runs at 14:00 UTC daily
+(9 AM EST / 10 AM EDT). Run workflow manually for the first archive or an
+updated same-day report. This generates reports, not AI recommendations.
+Attach the ZIP or combined CSV here for analysis.
+
+## Contents
+
+- `combined.csv` and eight sport-specific CSVs: the selected period's records.
+- Period, rolling-30-day, and season summaries and selected-team records.
+- Period matched market detail plus period, rolling-30 and season matched
+  summaries for both spread and total components.
+- Collection health: stored games with quotes, unverified histories, stale
+  timestamps, duplicate identities, overdue pending results, and latest
+  recorded workflow outcome/link.
+- A review template with the agreed BLUF, insights, team records, overall
+  results, trends, and recommendations format.
+
+Stored factor notes and available snapshot context are exported separately;
+context such as weather is not necessarily a prediction input.
+Archive payloads are compressed in storage; the index loads only metadata,
+and the app fetches only the selected date's two packages.
+
+Daily means the prior ET slate plus older settlements first observed on the
+report date. First initialization of each sport's settlement ledger does not
+relabel its historical finals as new. Repeated generation replaces that day's
+archive, not picks or forecasts. Corrections replace records in summaries.
+Weekly means the last completed Monday-Sunday week. Period summaries may
+include newly observed older settlements; rolling and season summaries always
+use slate dates. Season cohorts are kept separate; the season summary selects
+the latest known season independently for each sport. MLB uses calendar year.
+Unknown seasons stay in period/rolling reports but not season summaries.
+
+Winner/model grading, internal scoring environment, projection-only accuracy,
+and sportsbook grading remain separate. Model versions and market releases
+are not pooled. Win percentages exclude pushes, pending and no-signal rows.
+MAE and signed bias use final scores and frozen projections. Positive bias
+means the projection exceeded the actual margin/total. Hypothetical returns
+use one unit risked and only valid captured odds; these are not actual wagers.
+Multiple books are separate price comparisons, not independent games.
+
+Team records refer to the team selected, not both participants. Totals do not
+have a picked team. Matching requires the same event, slate, baseline/release,
+component, normalized book, home spread/total, captured timestamp, and rule,
+settled on both tracks. Ambiguous duplicate identities are excluded and flagged.
+No odds or predictions are reconstructed retrospectively.
+
+## Collection Audit
+
+| Sport | Automatic snapshots | Settlement path |
+|---|---|---|
+| MLB | Hourly | Existing 30-day reconciliation after snapshot |
+| NFL | Hourly at :15 | Existing nearby-week revisits and market reconciliation |
+| NBA | Enabled hourly at :45 | New default three-day revisit, existing immutable-prediction writer and market reconciliation |
+| CBB | Hourly at :30 | Existing pending model/market reconciliation |
+| CFB | Hourly | Existing pending history and market reconciliation |
+| WNBA | Hourly | Existing recent-slate revisit and market reconciliation |
+| NHL | Manual, unchanged | Explicit slate snapshot revisit required |
+| MLS | Manual, unchanged | Existing recent-slate revisit on manual invocation |
+
+Every snapshot workflow now attempts to record its outcome even after failure.
+Telemetry starts after deployment; earlier job history is not inferred. A job
+that cannot install/import dependencies or reach storage may also fail to
+record telemetry. Missing/stale telemetry is a warning, not proof of success.
+No-game days and offseasons can legitimately have old snapshot timestamps.
+The health report does not assert complete slate coverage without a separately
+verified schedule inventory. NBA rows older than its revisit window and any
+other unresolved results remain visible as overdue; they are not guessed.
+The first report appears after the new workflow successfully executes.
+
+## Review Cadence
+
+Daily: inspect collection health, settlement changes, projection errors and
+notable disagreements. Weekly on Monday: review the completed week against
+rolling 30 days and season results. Monthly: consider promotion only with
+adequate forward evidence. No automatic weight changes or promotions.
+
+Use this recommendation log in each review:
+
+| Review Date | Sport / Version | Evidence / Sample | Recommendation | Disposition | Follow-up Date | Outcome |
+|---|---|---|---|---|---|---|
+| | | | | Monitor / Investigate / Test / Propose Promotion | | |
+
+Small samples are inconclusive. Revisit earlier recommendations before adding
+new ones. Changes require approval, a new model version, and forward testing;
+keep historical forecasts unchanged.
+
+## Local Commands
+
+`python generate_monitoring_reports.py --output monitoring-artifacts`
+
+This reads all configured sport histories and writes only monitoring tables
+and report files. It does not collect current quotes, grade source tables, or
+modify models. Snapshot workflows perform collection and source settlement.
+Local SQLite and production Turso histories are separate unless explicitly
+configured otherwise. Do not treat local empty reports as production evidence.

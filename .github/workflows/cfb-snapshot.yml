@@ -52,3 +52,6 @@ jobs:
             python snapshot_cfb_slate.py
             python reconcile_cfb_history.py --lookback-days 14 --apply
           fi
+      - name: Record workflow health
+        if: always()
+        run: python report_snapshot_status.py --sport CFB --status "${{ job.status }}"

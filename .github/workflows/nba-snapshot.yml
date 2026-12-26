@@ -1,8 +1,8 @@
 name: NBA Slate Snapshot
 
 on:
-  # Schedule disabled until NBA season tracking is ready.
-  # Keep workflow_dispatch enabled for manual test snapshots.
+  schedule:
+    - cron: "45 * * * *"
   workflow_dispatch:
     inputs:
       slate_date:
@@ -40,3 +40,6 @@ jobs:
           else
             python snapshot_nba_slate.py
           fi
+      - name: Record workflow health
+        if: always()
+        run: python report_snapshot_status.py --sport NBA --status "${{ job.status }}"

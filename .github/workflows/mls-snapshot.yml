@@ -39,3 +39,6 @@ jobs:
           else
             python snapshot_mls_slate.py
           fi
+      - name: Record workflow health
+        if: always()
+        run: python report_snapshot_status.py --sport MLS --status "${{ job.status }}"

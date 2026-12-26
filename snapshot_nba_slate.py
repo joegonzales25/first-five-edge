@@ -1,5 +1,5 @@
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from nba_agent import build_current_slate
@@ -26,6 +26,8 @@ def parse_args():
         default=DEFAULT_TIMEZONE,
         help=f"Timezone for slate selection and display. Defaults to {DEFAULT_TIMEZONE}.",
     )
+    parser.add_argument("--settlement-lookback-days", type=int, default=3,
+                        help="Revisit recent slates for final grading; ignored with --date.")
     parser.add_argument(
         "--market-version",
         default=DEFAULT_MARKET_VERSION,
@@ -46,9 +48,7 @@ def slate_date_for_args(date_value, timezone_name):
     return datetime.now(ZoneInfo(timezone_name)).date()
 
 
-def main():
-    args = parse_args()
-    slate_date = slate_date_for_args(args.date, args.timezone)
+def record_slate_date(slate_date, args):
     slate, _ = build_current_slate(slate_date=slate_date)
 
     if slate is None or slate.empty:
@@ -68,6 +68,19 @@ def main():
         f"{len(slate)} games, market {args.market_version}, "
         f"model {args.model_version}, counts {counts}."
     )
+    return 0
+
+
+def slate_dates_for_args(args):
+    target = slate_date_for_args(args.date, args.timezone)
+    return [target] if args.date else [target - timedelta(days=offset)
+                                      for offset in range(max(0, args.settlement_lookback_days), -1, -1)]
+
+
+def main():
+    args = parse_args()
+    for slate_date in slate_dates_for_args(args):
+        record_slate_date(slate_date, args)
     return 0
 
 

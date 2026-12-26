@@ -1,0 +1,36 @@
+name: Daily Model Monitoring
+
+on:
+  schedule:
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-model-monitoring
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HISTORY_BACKEND: turso
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Generate daily and weekly archives
+        run: python generate_monitoring_reports.py
+      - name: Upload report backups
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-monitoring-${{ github.run_number }}
+          path: monitoring-artifacts/
+          if-no-files-found: error
+          retention-days: 90

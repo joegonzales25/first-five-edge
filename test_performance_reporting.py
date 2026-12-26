@@ -1,5 +1,6 @@
 import ast
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -17,7 +18,7 @@ from performance_reporting import (
 
 
 def market_row(track="Baseline", **changes):
-    return {"Sport": "NFL", "Slate": date.today().isoformat(), "Game": "A @ H",
+    return {"Sport": "NFL", "Slate": datetime.now(ZoneInfo("America/New_York")).date().isoformat(), "Game": "A @ H",
             "Model Track": track, "Model": "1" if track == "Baseline" else "test",
             "Baseline Version": "1", "Market Version": "2", "Market": "Spread",
             "Book": "Draft Kings", "Captured At": "2026-11-25T12:00Z", "Rule": "v1",

@@ -41,3 +41,6 @@ jobs:
             python snapshot_wnba_slate.py
             python reconcile_wnba_history.py --lookback-days 30 --apply
           fi
+      - name: Record workflow health
+        if: always()
+        run: python report_snapshot_status.py --sport WNBA --status "${{ job.status }}"
