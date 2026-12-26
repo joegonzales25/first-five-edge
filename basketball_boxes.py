@@ -9,8 +9,25 @@ import requests
 from cfb_market import SPORT_PATHS, number
 from challenger_totals import SETTINGS, fit_total_ratings, history_before, rows
 
-SPREAD = "0.2.0-box-spread-test"
-TOTAL = "0.2.0-box-total-test"
+SPREAD = "0.3.0-box-spread-test"
+TOTAL = "0.3.0-box-total-test"
+MATURITY = (("A", 20, 10), ("B", 12, 6), ("C", 6, 3), ("D", 3, 2))
+
+
+def maturity(games, opponents):
+    return next((grade for grade, minimum, distinct in MATURITY
+                 if games >= minimum and opponents >= distinct), None)
+
+
+def stored_maturity(calculation):
+    try:
+        data = json.loads(calculation) if isinstance(calculation, str) else calculation
+    except ValueError:
+        return None
+    grade = data.get("maturity") if isinstance(data, dict) else None
+    return grade if grade in ("A", "B", "C", "D") else None
+
+
 # regulation periods, minutes, home court, rest points per day
 PARAMS = {"NBA": (4, 48, 2.2, .45), "CBB": (2, 40, 2.8, .18), "WNBA": (4, 40, 2., .30)}
 BATCH = 40
@@ -133,10 +150,12 @@ def ratings(history, boxes, sport):
     offense, defense, counts, opponents, _ = fit_total_ratings(pd.DataFrame(games), ridge)
     profiles = {}
     for team, n in counts.items():
-        if n < 6 or len(opponents[team]) < 3:
+        grade = maturity(n, len(opponents[team]))
+        if not grade:
             continue
         profile = (league + (means.loc[team] - league) * n / (n + ridge)).to_dict()
-        profile.update(offense=float(offense[team]), defense=float(defense[team]), games=n)
+        profile.update(offense=float(offense[team]), defense=float(defense[team]), games=n,
+                       opponents=len(opponents[team]), maturity=grade)
         profiles[team] = profile
     return profiles, league.to_dict(), len(games)
 
@@ -164,11 +183,13 @@ def forecast(row, fit, sport, day):
     if not margin or abs(margin) >= total:
         return {}
     winner = row["Home"] if margin > 0 else row["Away"]
+    grade = max(a["maturity"], h["maturity"])
     calculation = json.dumps(dict(inputs="Opponent-adjusted box scores and rest", training_before_et=str(day),
+        maturity=grade, tracking_only=grade == "D",
         training_games=count, away_games=a["games"], home_games=h["games"], away=a, home=h,
         pace=pace, home_court=venue, rest_adjustment=rest_delta, margin=margin, winner=winner,
         spread_version=SPREAD, version=TOTAL), allow_nan=False)
-    return {"Challenger Model Version": SPREAD, "Challenger Status": "Tracked",
+    return {"Challenger Model Version": SPREAD, "Challenger Status": "Tracked", "Challenger Maturity": grade,
             "Challenger Model Margin": margin, "Challenger Predicted Winner": winner,
             "Challenger Confidence": "Uncalibrated", "Challenger Side Edge": f"{winner} Edge",
             "Challenger Calculation": calculation, "Challenger Total Calculation": calculation,

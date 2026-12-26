@@ -5970,12 +5970,25 @@ def render_nfl_market_performance():
 
 
 def render_total_evaluation(evaluation):
-    for version, group in evaluation.groupby("Totals Version", dropna=False):
-        st.markdown(f"**{version}**")
+    for (version, grade), group in evaluation.groupby(["Totals Version", "Challenger Maturity"], dropna=False):
+        suffix = f" | Maturity {grade}" if pd.notna(grade) else ""
+        if grade == "D":
+            suffix += " (tracking only)"
+        st.markdown(f"**{version}{suffix}**")
         st.metric("Settled Forecasts", len(group))
         st.metric("Total MAE (points)", round(group["Absolute Error"].mean(), 2))
         st.metric("Projection Bias (points)", round(group["Projection Bias"].mean(), 2))
     st.dataframe(evaluation, hide_index=True, width="stretch")
+
+
+def separate_experimental(frame):
+    if "Challenger Maturity" not in frame:
+        return frame
+    experimental = frame["Challenger Maturity"].fillna("").eq("D")
+    if experimental.any():
+        with st.expander(f"Maturity D | Tracking only ({int(experimental.sum())})"):
+            st.dataframe(frame.loc[experimental], hide_index=True, width="stretch")
+    return frame.loc[~experimental]
 
 
 def render_market_performance(sport):
@@ -6047,6 +6060,9 @@ def render_market_performance(sport):
     if sport == "CFB" and scope_filter != "All" and not scoped.empty:
         scoped = scoped[scoped["Game Scope"] == scope_filter]
     selected = filter_market_report(scoped, track=track, market=market, result=result, band=band)
+    selected = separate_experimental(selected)
+    if "Challenger Maturity" in scoped:
+        scoped = scoped.loc[scoped["Challenger Maturity"].fillna("").ne("D")]
     st.caption(f"{len(selected)} comparisons | {window_filter}: {range_label} | {track} | {market} | {result} | {band} | Baseline release: {release}")
     if sport == "CFB":
         st.caption(f"Game scope: {scope_filter} | Unknown indicates missing legacy scope metadata")
@@ -8168,7 +8184,7 @@ def render_cbb_model_performance():
         if pd.isna(day) or (start and day.date() < start) or (end and day.date() > end):
             continue
         filtered_rows.append(row)
-    all_track_details = cbb_report_details(filtered_rows, market_filter, confidence_filter)
+    all_track_details = separate_experimental(cbb_report_details(filtered_rows, market_filter, confidence_filter))
     detail_df = all_track_details
     track_filter = st.selectbox("Model Track", ["Both", "Baseline", "Challenger"], key="cbb_model_track")
     if not detail_df.empty and track_filter != "Both":
@@ -8349,6 +8365,7 @@ def render_sport_market_comparison(row, sport):
             st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
                 f"| {label} | {str(value).replace('|', '/')} |" for label, value in (
                     ("Totals Version", item.get("track_version")),
+                    *([("Data maturity", calculation["maturity"])] if calculation.get("maturity") else []),
                     ("Projected Total", context.get("projected_total")),
                     ("Training Before (ET)", calculation.get("training_before_et", "Unavailable")),
                     ("Training Games", calculation.get("training_games", "Unavailable")),

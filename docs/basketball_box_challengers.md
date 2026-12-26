@@ -9,7 +9,13 @@ PG1, MAD1 and WNBA1 projection formulas are unchanged.
   and "advanced forecasts" lines in the snapshot logs. Unavailable summaries
   retry after 24 hours. Changed final scores invalidate cached boxes; same-score
   stat revisions are not detected. The cache holds one compact row per event.
-- Six valid prior boxes and three distinct opponents per team are required.
+- Each team's grade uses valid prior same-season boxes and distinct opponents.
+  A requires 20 games / 10 opponents, B 12 / 6, C 6 / 3, D 3 / 2.
+  Both thresholds must be met. The weaker grade applies to the matchup.
+  D is experimental tracking only; below D no box forecast is issued.
+  This measures data maturity, not confidence. Frozen grades appear on cards
+  and in monitoring summaries. Matched rows share the Challenger grade for
+  like-for-like comparisons. Legacy records remain ungraded.
   Partial season coverage is possible, especially while warming up. Existing
   score-only totals and CBB spread remain fallbacks. No NBA/WNBA spread is
   invented when the box data is insufficient.
@@ -19,7 +25,7 @@ PG1, MAD1 and WNBA1 projection formulas are unchanged.
   shrinkage. Match shooting, turnover, offensive rebound and free throw
   rates against opponent rates allowed. Home court and rest affect margin
   only. No travel distances, injuries, prices or baseline projections.
-- Experimental versions: 0.2.0-box-spread-test and 0.2.0-box-total-test.
+- Experimental versions: 0.3.0-box-spread-test and 0.3.0-box-total-test.
   The NBA/WNBA side is frozen with the total calculation; CBB retains its
   existing separate spread storage. Market tracks have distinct version keys.
   A first saved fallback stays frozen even if more boxes arrive before tip.

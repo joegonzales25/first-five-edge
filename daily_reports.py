@@ -17,6 +17,7 @@ import pandas as pd
 
 from cfb_market import comparison_rows, decode_context, number, forward_rows
 from model_info import MODEL_NAMES
+from basketball_boxes import stored_maturity
 from performance_reporting import market_statistics
 
 
@@ -27,7 +28,7 @@ ET = ZoneInfo("America/New_York")
 FIELDS = [
     "Record ID", "Sport", "Slate", "Season", "Game ID", "Game", "Game Scope", "Data Quality", "Away", "Home",
     "Model Name", "Model Track", "Model", "Baseline Version", "Market Version",
-    "Evaluation Basis", "Market", "Pick", "Picked Team", "Confidence", "Segment",
+    "Evaluation Basis", "Market", "Pick", "Picked Team", "Confidence", "Challenger Maturity", "Segment",
     "Model Projection", "Market Line", "Book", "Comparison", "Projection Difference",
     "American Odds", "Break-even %", "Result", "Hypothetical Units", "Away Score",
     "Home Score", "Stored Result", "Projection Error", "Projection Bias", "Captured At",
@@ -171,6 +172,7 @@ def model_rows(sport, saved):
                "Market": "Side", "Evaluation Basis": "Outright winner",
                "Pick": saved.get("challenger_predicted_winner"), "Picked Team": saved.get("challenger_predicted_winner"),
                "Confidence": saved.get("challenger_confidence"),
+               "Challenger Maturity": stored_maturity(saved.get("challenger_calculation")) if sport == "CBB" else None,
                "Result": saved.get("challenger_side_result") or "Pending",
                "Model Projection": saved.get("challenger_model_margin"),
                "Prediction As Of": saved.get("challenger_created_at") or saved.get("created_at"),
@@ -196,6 +198,8 @@ def market_rows(sport, saved):
         base = base_row(sport, saved, saved.get("track", "Baseline"), saved.get("track_version"))
         item = {**base, **comparison, "Evaluation Basis": "Market comparison",
                 "Pick": comparison["Comparison"], "Confidence": None}
+        if sport in {"NBA", "WNBA", "CBB"} and saved.get("track") == "Challenger":
+            item["Challenger Maturity"] = stored_maturity(context) or stored_maturity(context.get("calculation"))
         projection, line = number(item.get("Model Projection")), number(item.get("Market Line"))
         if comparison["Market"] == "Spread" and projection is not None and line is not None:
             item["Picked Team"] = base["Home"] if projection + line > 0 else base["Away"] if projection + line < 0 else None
@@ -238,6 +242,7 @@ def collect_sport(sport):
             continue
         saved["season"] = seasons.get((saved.get("game_id"), saved.get("model_version"), saved.get("market_version")))
         row = {**base_row(sport, saved, "Challenger", saved.get("total_version")),
+               "Challenger Maturity": stored_maturity(saved.get("calculation")),
                "Market": "Total", "Evaluation Basis": "Projection error", "Confidence": None,
                "Model Projection": saved.get("projected_total"), "Factors": saved.get("calculation"), "Result": "Pending"}
         add_error(row, saved, saved.get("projected_total"), True)
@@ -249,6 +254,7 @@ def collect_sport(sport):
             pick = side["challenger_predicted_winner"]
             margin = side["challenger_model_margin"]
             item = {**base_row(sport, saved, "Challenger", side["challenger_model_version"]),
+                    "Challenger Maturity": row["Challenger Maturity"],
                     "Market": "Side", "Evaluation Basis": "Outright winner", "Pick": pick,
                     "Picked Team": pick, "Model Projection": margin, "Factors": saved["calculation"],
                     "Result": "Pending"}
@@ -330,6 +336,8 @@ def summary(frame, extra=()):
     rows = []
     if frame.empty:
         return pd.DataFrame()
+    if "Challenger Maturity" in frame and frame["Challenger Maturity"].notna().any():
+        group_fields.append("Challenger Maturity")
     for keys, group in frame.groupby(group_fields, dropna=False):
         results = group["Result"]
         wins = int(results.isin(["Correct", "Cover"]).sum())
@@ -367,6 +375,7 @@ def matched_records(frame):
             for suffix, track in ((" Base", "Baseline"), (" Challenger", "Challenger")):
                 row = {field: pair.get(field + suffix, pair.get(field)) for field in FIELDS}
                 row.update({"Model Track": track, "Matched Challenger Version": version})
+                row["Challenger Maturity"] = pair.get("Challenger Maturity Challenger")
                 output.append(row)
     return pd.DataFrame(output, columns=[*FIELDS, "Matched Challenger Version"])
 
@@ -419,6 +428,10 @@ def build_bundle(records, health, report_date, kind, now):
 Report date (ET): {report_date}
 Slate window (ET): {start} through {end}
 Generated (UTC): {now}
+
+Challenger Maturity is the weaker basketball team's pregame sample grade, not confidence.
+D is experimental tracking only. Matched summaries use the Challenger grade on both sides.
+Blank means no stored maturity; older forecasts are not regraded.
 
 Daily includes older settlements first observed on the report date. Initial ledger setup does not relabel historical finals as newly settled. Later corrections replace the original record, not create a new pick. Weekly uses the last completed Monday-Sunday week. Rolling 30 and season summaries use slate dates, not settlement dates. Season summaries use each sport's latest known stored season (MLB uses the slate calendar year); rows without a season are excluded there, but remain in period and rolling reports.
 

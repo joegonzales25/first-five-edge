@@ -20,6 +20,37 @@ def sample(game, sport):
 
 
 class BasketballTests(unittest.TestCase):
+    def test_minimum_games_and_distinct_opponents(self):
+        for n, opponents, expected in ((20, 10, "A"), (19, 10, "B"), (20, 9, "B"),
+                                       (12, 6, "B"), (11, 10, "C"), (12, 5, "C"),
+                                       (6, 3, "C"), (5, 4, "D"), (20, 2, "D"),
+                                       (3, 2, "D"), (2, 2, None), (10, 1, None)):
+            self.assertEqual(boxes.maturity(n, opponents), expected)
+
+    def test_sparse_opponent_sets_limit_matchup_and_show_on_card(self):
+        from game_card_comparison import render_comparison_table
+        for sport in boxes.PARAMS:
+            history = games()
+            involves_b = history.away_team.eq("B") | history.home_team.eq("B")
+            history = pd.concat([history.loc[~involves_b], history.loc[involves_b].head(3)])
+            cached = {g["game_id"]: sample(g, sport) for g in history.to_dict("records")}
+            fit = boxes.ratings(history, cached, sport)
+            profiles = fit[0]
+            self.assertEqual(profiles["B"]["games"], 3)
+            self.assertEqual(profiles["B"]["maturity"], "D")
+            row = slate().iloc[0].to_dict()
+            prediction = boxes.forecast(row, fit, sport, "2026-11-01")
+            calc = prediction["Challenger Calculation"]
+            self.assertEqual(boxes.stored_maturity(calc), "D")
+            self.assertTrue(json.loads(calc)["tracking_only"])
+            self.assertEqual(json.loads(calc)["away"]["maturity"], "C")
+            contexts = {"Challenger": {"quotes": [], "model_margin": 4, "maturity": "D"},
+                        "Challenger Total": {"quotes": [], "projected_total": 150, "calculation": calc}}
+            html = render_comparison_table(row, sport, contexts)
+            self.assertEqual(html.count("(D)"), 2)
+            self.assertIn("experimental tracking only", html)
+            self.assertIsNone(boxes.stored_maturity('{"away_games": 50}'))
+
     def test_validated_final_overtime_and_team_mapping(self):
         stats = {"fieldGoalsMade-fieldGoalsAttempted": "25-60",
                  "threePointFieldGoalsMade-threePointFieldGoalsAttempted": "8-20",
@@ -75,7 +106,7 @@ class BasketballTests(unittest.TestCase):
             row = slate().iloc[0].to_dict()
             row.update({"Challenger Total Version": boxes.TOTAL, "Challenger Total Status": "Tracked",
                         "Challenger Total Projection": 148, "Challenger Total Calculation": json.dumps(
-                            dict(spread_version=boxes.SPREAD, margin=4, winner="B")),
+                            dict(spread_version=boxes.SPREAD, margin=4, winner="B", maturity="D")),
                         "Market Context": json.dumps({"captured_at": "2026-11-01T16:00Z", "event_id": "future",
                             "quotes": [{"book": "DraftKings", "home_spread": -3, "total": 145}]})})
             def record(hour):
@@ -96,6 +127,7 @@ class BasketballTests(unittest.TestCase):
                     patch(sport.lower()+"_model_history.connect", return_value=db):
                 report, _ = daily_reports.collect_sport(sport)
             self.assertEqual([r["Result"] for r in report if r["Market"] == "Side"], ["Correct"])
+            self.assertEqual([r["Challenger Maturity"] for r in report], ["D"] * 4)
 
     def test_usage(self):
         with patch.dict(os.environ, TURSO_ORG_SLUG="example", TURSO_PLATFORM_TOKEN="test"), \

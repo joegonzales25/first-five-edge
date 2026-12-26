@@ -194,7 +194,8 @@ class ReportingTests(unittest.TestCase):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
         functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-                     and n.name in {"render_nfl_market_performance", "render_market_performance"}]
+                     and n.name in {"render_nfl_market_performance", "render_market_performance",
+                                    "separate_experimental", "render_total_evaluation"}]
         source = '''import streamlit as st
 import pandas as pd
 from datetime import datetime, timedelta

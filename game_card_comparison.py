@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import re
 
 from cfb_market import decode_context, number, valid_context
+from basketball_boxes import stored_maturity
 
 
 # Temporary presentation switches; prediction and grading pipelines are unchanged.
@@ -199,13 +200,31 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
             spread_edge = line(home, spread) if difference > 0 else line(away, -spread)
     if total is not None and market_total is not None and abs(total - market_total) > 1e-9:
         total_edge = f"{'Over' if total > market_total else 'Under'}<br>{points(market_total)}"
+    spread_grade = total_grade = None
+    if sport in {"NBA", "CBB", "WNBA"} and not pending:
+        if challenger_margin is not None:
+            if number(challenger.get("model_margin")) is not None:
+                spread_grade = stored_maturity(challenger) or stored_maturity(challenger.get("calculation"))
+            elif saved.get("challenger_status") == "Tracked":
+                spread_grade = stored_maturity(saved.get("challenger_calculation"))
+            else:
+                spread_grade = stored_maturity(row.get("Challenger Calculation"))
+        if challenger_total is not None:
+            total_grade = stored_maturity(total_challenger.get("calculation"))
+    maturity_note = ""
+    if spread_grade or total_grade:
+        note = "Challenger letters: data maturity, not confidence."
+        if "D" in (spread_grade, total_grade):
+            note += " D: experimental tracking only."
+        maturity_note = f'<div class="comparison-note">{note}</div>'
     cells = [
         ("Market", line(home, spread) if spread is not None else "&mdash;",
          line(home, number(quote["home_first_half_spread"])) if number(quote.get("home_first_half_spread")) is not None else "&mdash;",
          points(market_total) if market_total is not None else "&mdash;"),
         ("Model", projection(margin), projection(half), points(total) if total is not None else "&mdash;"),
-        ("Challenger", projection(challenger_margin), "&mdash;",
-         points(challenger_total) if challenger_total is not None else "&mdash;"),
+        ("Challenger", projection(challenger_margin) + (f"<br>({spread_grade})" if spread_grade else ""), "&mdash;",
+         (points(challenger_total) + (f"<br>({total_grade})" if total_grade else ""))
+         if challenger_total is not None else "&mdash;"),
     ]
     if show_edge:
         cells.append(("Edge", spread_edge, "&mdash;", total_edge))
@@ -252,5 +271,5 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
 <table aria-label="{escape(sport)} projections and stored market lines">
 <colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup>
 <thead><tr><th scope="col"></th><th scope="col" title="Full-game spread">Game</th><th scope="col" title="First-half spread">Half</th><th scope="col" title="Full-game total">Total</th></tr></thead>
-<tbody>{body}</tbody></table>{source}
+<tbody>{body}</tbody></table>{source}{maturity_note}
 <div class="comparison-note">Projection comparison only; not a calibrated betting edge.</div></div>'''

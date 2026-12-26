@@ -163,6 +163,7 @@ def model_result_summary(details):
 
 
 def cbb_report_details(rows, signal="All", confidence="All"):
+    from basketball_boxes import stored_maturity
     details = []
     for row in rows:
         if row.get("snapshot_status") == "Not Tracked":
@@ -194,6 +195,7 @@ def cbb_report_details(rows, signal="All", confidence="All"):
             details.append({
                 "Slate": row.get("slate_date"), "Signal": "Side", "Model Track": "Challenger",
                 "Game": row.get("game"), "Pick": row.get("challenger_predicted_winner"),
+                "Challenger Maturity": stored_maturity(row.get("challenger_calculation")),
                 "Confidence": row.get("challenger_confidence"),
                 "Side Confidence": row.get("challenger_confidence"), "Score": None,
                 "Result": row.get("challenger_side_result") or "Pending", "Status": row.get("status"),

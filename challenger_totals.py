@@ -309,6 +309,7 @@ def settle_total_predictions(connection, sport, now=None):
 
 def totals_evaluation(records):
     """Out-of-sample score errors from forecasts actually saved before play."""
+    from basketball_boxes import stored_maturity
     seen, evaluated = set(), []
     for record in records:
         context = decode_context(record.get("market_context"))
@@ -324,6 +325,7 @@ def totals_evaluation(records):
             continue
         error = projected - home - away
         evaluated.append({"Game": record.get("game"), "Slate": record.get("slate_date"),
+                          "Challenger Maturity": stored_maturity(context.get("calculation")),
                           "Game Scope": context.get("game_scope") or "Unknown",
                           "Totals Version": record.get("track_version"), "Projected Total": projected,
                           "Actual Total": home + away, "Absolute Error": round(abs(error), 2),

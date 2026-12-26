@@ -112,6 +112,17 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(len(reports.matched_records(frame([baseline, challenger, total_base, total_challenger]))), 4)
         self.assertTrue(reports.matched_records(frame([baseline, baseline, challenger])).empty)
 
+    def test_matched_maturity_applies_to_both_tracks_without_pooling_d(self):
+        rows = []
+        for grade in ("B", "D"):
+            base = record(**{"Sport": "NBA", "Game ID": grade})
+            rows.extend([base, {**base, "Model Track": "Challenger", "Model": "box",
+                                "Challenger Maturity": grade}])
+        matched = reports.matched_records(frame(rows))
+        self.assertEqual(matched["Challenger Maturity"].tolist(), ["B", "B", "D", "D"])
+        self.assertEqual(len(reports.summary(matched)), 4)
+        self.assertEqual(len(reports.summary(frame(rows))), 3)
+
     def test_daily_dates_new_settlements_and_no_duplicates(self):
         old = record(**{"Game ID": "old", "Slate": "2026-12-20", "Settlement Observed At": NOW})
         pending = record(**{"Game ID": "pending", "Result": "Pending"})
