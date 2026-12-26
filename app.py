@@ -5969,6 +5969,15 @@ def render_nfl_market_performance():
     render_market_performance("NFL")
 
 
+def render_total_evaluation(evaluation):
+    for version, group in evaluation.groupby("Totals Version", dropna=False):
+        st.markdown(f"**{version}**")
+        st.metric("Settled Forecasts", len(group))
+        st.metric("Total MAE (points)", round(group["Absolute Error"].mean(), 2))
+        st.metric("Projection Bias (points)", round(group["Projection Bias"].mean(), 2))
+    st.dataframe(evaluation, hide_index=True, width="stretch")
+
+
 def render_market_performance(sport):
     prefix = sport.lower()
     try:
@@ -5986,7 +5995,7 @@ def render_market_performance(sport):
     except Exception:
         st.error("Stored market comparisons temporarily unavailable.")
         return
-    tracks_available = sport in {"NFL", "CBB", "CFB"}
+    tracks_available = sport in {"NFL", "CBB", "CFB", "NBA", "WNBA"}
     scope_filter = "All"
     if sport == "CFB":
         scope_filter = st.selectbox(
@@ -6047,7 +6056,7 @@ def render_market_performance(sport):
     st.caption(f"Snapshot as of: {format_snapshot_time(max(c for c in captures if c))}" if any(captures) else "Snapshot as of: N/A")
     st.caption("One unit risk per priced comparison | Returns exclude missing odds | Pushes excluded from win rate | Projection differences are not calibrated probabilities")
     if tracks_available and track in {"Both", "Challenger"}:
-        st.caption("Challenger totals: experimental score-based projections | Separate totals version | Forward-only tracking | Confidence uncalibrated")
+        st.caption("Challenger totals: experimental projections | Separate totals version | Forward-only tracking | Confidence uncalibrated")
     if selected.empty:
         st.info("No locked market comparisons match the selected filters.")
     else:
@@ -6068,10 +6077,7 @@ def render_market_performance(sport):
         if evaluation.empty:
             st.caption("No settled challenger total forecasts in this date and release range.")
         else:
-            st.metric("Settled Forecasts", len(evaluation))
-            st.metric("Total MAE (points)", round(evaluation["Absolute Error"].mean(), 2))
-            st.metric("Projection Bias (points)", round(evaluation["Projection Bias"].mean(), 2))
-            st.dataframe(evaluation, hide_index=True, width="stretch")
+            render_total_evaluation(evaluation)
     # Match both tracks before track/result/difference filters can bias pairing.
     paired = pd.DataFrame()
     if tracks_available and market in {"All", "Spread"}:
@@ -8347,12 +8353,12 @@ def render_sport_market_comparison(row, sport):
                     ("Training Before (ET)", calculation.get("training_before_et", "Unavailable")),
                     ("Training Games", calculation.get("training_games", "Unavailable")),
                     ("Away / Home History", f"{calculation.get('away_games', 0)} / {calculation.get('home_games', 0)}"),
-                    ("Inputs", "Opponent-adjusted historical final scores"),
+                    ("Inputs", calculation.get("inputs", "Opponent-adjusted historical final scores")),
                     ("Confidence", "Uncalibrated"),
                 )))
             render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading="Challenger Total vs Market")
             continue
-        title = "Model vs Market" if sport not in {"NFL", "CBB"} else f"Model vs Market: {item['track']}"
+        title = "Model vs Market" if sport == "CFB" else f"Model vs Market: {item['track']}"
         render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading=title)
 
 
@@ -8368,9 +8374,7 @@ def render_sport_market_forward_test(sport):
         evaluation = pd.DataFrame(totals_evaluation(saved))
         if not evaluation.empty:
             st.markdown("#### Challenger Totals Evaluation")
-            st.metric("Total MAE (points)", round(evaluation["Absolute Error"].mean(), 2))
-            st.metric("Projection Bias (points)", round(evaluation["Projection Bias"].mean(), 2))
-            st.dataframe(evaluation, hide_index=True, width="stretch")
+            render_total_evaluation(evaluation)
         if report.empty:
             st.caption("No locked pregame market comparisons recorded yet.")
             return

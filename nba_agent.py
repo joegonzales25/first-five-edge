@@ -135,7 +135,7 @@ def nba_game_history_entry(game, side):
     }
 
 
-def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None):
+def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, collect_boxes=False):
     config = NBA_CONFIG
     target_date = slate_date or today or pd.Timestamp.today().date()
     games = load_nba_current_season(
@@ -333,6 +333,9 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
     if not slate.empty:
         slate = slate.sort_values(["Sort Date", "Game"])
         slate = attach_total_challenger(slate, games, "NBA")
+        if collect_boxes:
+            from basketball_boxes import enhance
+            slate = enhance(slate, games, "NBA", target_date)
     return slate, {"season": season or target_date.year, "slate_date": target_date}
 
 

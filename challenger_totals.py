@@ -148,6 +148,8 @@ def init_total_db(connection):
         projected_total REAL NOT NULL, calculation TEXT NOT NULL, created_at TEXT NOT NULL,
         snapshot_status TEXT NOT NULL, status TEXT, away_score REAL, home_score REAL,
         PRIMARY KEY (sport, game_id, model_version, market_version, total_version))""")
+    connection.execute("""CREATE INDEX IF NOT EXISTS open_totals ON challenger_total_predictions(sport)
+        WHERE status!='Final'""")
 
 
 def load_total_records(connection, sport, model_version=None, market_version=None):
@@ -176,7 +178,24 @@ def total_market_record(prediction):
                 "calculation": prediction["calculation"], "game_scope": calculation.get("game_scope") or "Unknown"}, allow_nan=False)}
 
 
+def box_side(stored):
+    # CBB already freezes its spread in cbb_model_history.
+    if stored.get("sport") not in {"NBA", "WNBA"}:
+        return {}
+    try:
+        calc = json.loads(stored.get("calculation") or "{}")
+    except (ValueError, TypeError):
+        return {}
+    if (not isinstance(calc, dict) or not calc.get("spread_version")
+            or not calc.get("winner") or number(calc.get("margin")) is None):
+        return {}
+    return {"challenger_model_version": calc["spread_version"], "challenger_status": "Tracked",
+            "challenger_model_margin": calc["margin"], "challenger_predicted_winner": calc["winner"],
+            "challenger_created_at": stored["created_at"], "challenger_calculation": stored["calculation"]}
+
+
 def record_total_predictions(connection, sport, slate, slate_date, market_version, model_version, now):
+    from basketball_boxes import PARAMS, TOTAL
     from market_forward import init_market_db, persist_market_row, reconcile_market_results
 
     init_total_db(connection)
@@ -187,13 +206,21 @@ def record_total_predictions(connection, sport, slate, slate_date, market_versio
         if not game_id:
             continue
         kickoff = pd.to_datetime(row.get("Scheduled Kickoff", row.get("Sort Date")), utc=True, errors="coerce")
-        key = (sport, str(game_id), model_version, market_version, VERSION)
+        version = TOTAL if sport in PARAMS and row.get("Challenger Total Version") == TOTAL else VERSION
+        key = (sport, str(game_id), model_version, market_version, version)
+        prior = []
+        if sport in PARAMS:
+            prior = rows(connection.execute("""SELECT * FROM challenger_total_predictions
+                WHERE sport=? AND game_id=? AND model_version=? AND market_version=? LIMIT 1""", key[:4]))
+            if prior:
+                key = (*key[:4], prior[0]["total_version"])
         open_game = (pd.notna(kickoff) and now < kickoff
                      and str(row.get("Status")).lower() in {"scheduled", "pre-game", "preview"}
                      and str(row.get("Snapshot Status")) != "Locked")
         projection = number(row.get("Challenger Total Projection"))
         if (open_game and row.get("Challenger Total Status") == "Tracked" and projection is not None
-                and projection > 0 and row.get("Challenger Total Version") == VERSION):
+                and projection > 0 and row.get("Challenger Total Version") == key[-1]
+                and not prior):
             day = slate_date or kickoff.tz_convert("America/New_York").date()
             connection.execute("""INSERT OR IGNORE INTO challenger_total_predictions
                 (sport, game_id, model_version, market_version, total_version, slate_date,
@@ -201,7 +228,7 @@ def record_total_predictions(connection, sport, slate, slate_date, market_versio
                  created_at, snapshot_status, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pregame', 'Scheduled')""",
                 (*key, str(day), row.get("Game"), row.get("Away"), row.get("Home"), kickoff.isoformat(),
                  projection, row.get("Challenger Total Calculation") or "{}", now.isoformat()))
-        existing = rows(connection.execute("""SELECT * FROM challenger_total_predictions
+        existing = prior or rows(connection.execute("""SELECT * FROM challenger_total_predictions
             WHERE sport=? AND game_id=? AND model_version=? AND market_version=? AND total_version=?""", key))
         if not existing:
             continue
@@ -216,7 +243,7 @@ def record_total_predictions(connection, sport, slate, slate_date, market_versio
         elif not open_game:
             connection.execute("""UPDATE challenger_total_predictions SET snapshot_status='Locked'
                 WHERE sport=? AND game_id=? AND model_version=? AND market_version=? AND total_version=?""", key)
-        frozen = {"snapshot_status": stored["snapshot_status"], "slate_date": stored["slate_date"],
+        frozen = {**box_side(stored), "snapshot_status": stored["snapshot_status"], "slate_date": stored["slate_date"],
                   "challenger_total_status": "Tracked", "challenger_total_version": stored["total_version"],
                   "challenger_total_projection": stored["projected_total"],
                   "challenger_total_created_at": stored["created_at"], "challenger_total_calculation": stored["calculation"]}
@@ -235,9 +262,11 @@ def record_total_predictions(connection, sport, slate, slate_date, market_versio
 def settle_total_predictions(connection, sport, now=None):
     # Existing market reconciliation also settles predictions whose game no
     # longer appears on the current slate. No new forecast is created here.
-    settled = rows(connection.execute("""SELECT game_id, model_version, market_version, track_version,
-        market_context, away_score, home_score FROM market_forward_snapshots WHERE sport=? AND status='Final'
-        AND track='Challenger'""", (sport,)))
+    settled = rows(connection.execute("""SELECT m.* FROM challenger_total_predictions p
+        JOIN market_forward_snapshots m ON m.sport=p.sport AND m.game_id=p.game_id
+        AND m.model_version=p.model_version AND m.market_version=p.market_version
+        AND m.track_version=p.total_version AND m.track='Challenger'
+        WHERE p.sport=? AND p.status!='Final' AND m.status='Final'""", (sport,)))
     for item in settled:
         if decode_context(item["market_context"]).get("component") != "total":
             continue

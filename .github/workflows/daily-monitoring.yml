@@ -26,6 +26,9 @@ jobs:
         run: pip install -r requirements.txt
       - name: Generate daily and weekly archives
         run: python generate_monitoring_reports.py
+        env:
+          TURSO_ORG_SLUG: ${{ secrets.TURSO_ORG_SLUG }}
+          TURSO_PLATFORM_TOKEN: ${{ secrets.TURSO_PLATFORM_TOKEN }}
       - name: Upload report backups
         if: always()
         uses: actions/upload-artifact@v4

@@ -49,7 +49,7 @@ def slate_date_for_args(date_value, timezone_name):
 def main():
     args = parse_args()
     slate_date = slate_date_for_args(args.date, args.timezone)
-    slate, _ = build_current_slate(slate_date=slate_date)
+    slate, _ = build_current_slate(slate_date=slate_date, collect_boxes=True)
 
     if slate is None or slate.empty:
         reconcile_sport_markets("CBB")

@@ -5,6 +5,9 @@ from contextlib import closing
 import base64
 import io
 import json
+import os
+from urllib.parse import quote
+import requests
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import zipfile
@@ -46,10 +49,33 @@ def slate_day(value):
     return parsed.date() if pd.notna(parsed) else None
 
 
-def read_table(connection, table):
+def usage_report():
+    slug, token = os.getenv("TURSO_ORG_SLUG"), os.getenv("TURSO_PLATFORM_TOKEN")
+    if not slug or not token:
+        return pd.DataFrame([{"Status": "Not configured"}])
+    try:
+        response = requests.get(f"https://api.turso.tech/v1/organizations/{quote(slug, safe='')}/usage",
+                                headers={"Authorization": f"Bearer {token}"}, timeout=8, allow_redirects=False)
+        response.raise_for_status()
+        usage = response.json()["organization"]["usage"]
+        result = []
+        for field, limit in (("rows_read", 500_000_000), ("rows_written", 10_000_000),
+                             ("storage_bytes", 5_000_000_000)):
+            used = int(usage[field])
+            percent = 100 * used / limit
+            level = next((f"{p}%+" for p in (95, 85, 70) if percent >= p), "OK")
+            result.append({"Resource": field, "Used": used, "Free allowance": limit,
+                           "Percent": round(percent, 2), "Status": level})
+        return pd.DataFrame(result)
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return pd.DataFrame([{"Status": "Usage unavailable"}])
+
+
+def read_table(connection, table, sport=None):
     # Table identifiers are internal constants, never user input.
     try:
-        cursor = connection.execute(f"SELECT * FROM {table}")
+        cursor = (connection.execute(f"SELECT * FROM {table} WHERE sport=?", (sport,))
+                  if sport else connection.execute(f"SELECT * FROM {table}"))
         columns = [item[0] for item in cursor.description]
         return [dict(row) if hasattr(row, "keys") else dict(zip(columns, row)) for row in cursor.fetchall()]
     except Exception as exc:
@@ -183,12 +209,10 @@ def collect_sport(sport):
     connection = module.connect()
     try:
         history = read_table(connection, "model_history" if sport == "MLB" else f"{sport.lower()}_model_history")
-        markets = read_table(connection, "market_forward_snapshots") if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
-        totals = read_table(connection, "challenger_total_predictions") if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
+        markets = read_table(connection, "market_forward_snapshots", sport) if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
+        totals = read_table(connection, "challenger_total_predictions", sport) if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
     finally:
         connection.close()
-    markets = [row for row in markets if row.get("sport") == sport]
-    totals = [row for row in totals if row.get("sport") == sport]
     seasons = {(r.get("game_id"), r.get("model_version"), r.get("market_version")): r.get("season") for r in history}
     output = [item for row in history for item in model_rows(sport, row)]
     for saved in markets:
@@ -208,6 +232,7 @@ def collect_sport(sport):
                     add_error(row, saved, projection, row["Market"] == "Total")
                     output.append(row)
                     covered.add(key)
+    from challenger_totals import box_side
     for saved in totals:
         if saved.get("snapshot_status") != "Locked":
             continue
@@ -219,6 +244,19 @@ def collect_sport(sport):
         if "Projection Error" in row:
             row["Result"] = "Evaluated"
         output.append(row)
+        side = box_side(saved)
+        if side:
+            pick = side["challenger_predicted_winner"]
+            margin = side["challenger_model_margin"]
+            item = {**base_row(sport, saved, "Challenger", side["challenger_model_version"]),
+                    "Market": "Side", "Evaluation Basis": "Outright winner", "Pick": pick,
+                    "Picked Team": pick, "Model Projection": margin, "Factors": saved["calculation"],
+                    "Result": "Pending"}
+            add_error(item, saved, margin)
+            if "Projection Error" in item:
+                diff = float(saved["home_score"]) - float(saved["away_score"])
+                item["Result"] = "Push" if not diff else "Correct" if diff * margin > 0 else "Missed"
+            output.append(item)
     health = {"Sport": sport, "History Rows": len(history), "Unverified History Rows": sum(r.get("snapshot_status") not in {"Locked", "Pregame"} for r in history),
               "Older Unlocked Rows": sum(r.get("snapshot_status") == "Pregame" and
                   (slate_day(r.get("slate_date")) or et_date(utc_now())) < et_date(utc_now()) for r in history),
@@ -364,6 +402,8 @@ def build_bundle(records, health, report_date, kind, now):
             season_parts.append(group.loc[pd.to_numeric(group["Season"], errors="coerce").eq(pd.to_numeric(known, errors="coerce").max())])
     season_frame = pd.concat(season_parts) if season_parts else frame.iloc[:0]
     files = {"combined.csv": csv_text(primary), "collection_health.csv": csv_text(pd.DataFrame(health))}
+    if kind == "Weekly":
+        files["turso_usage.csv"] = csv_text(usage_report())
     for label, window in (("period", primary), ("rolling_30", thirty), ("season", season_frame)):
         files[f"{label}_summary.csv"] = csv_text(summary(window))
         teams = window.loc[window["Picked Team"].notna() & ~window["Picked Team"].isin(["Pass", "No Edge"])]

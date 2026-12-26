@@ -55,6 +55,9 @@ def render_reports():
             st.download_button(f"Download {kind} Package", bundle_zip(bundle),
                                file_name=f"{kind.lower()}-{report_date}.zip", mime="application/zip",
                                icon=":material/download:", key=f"package-{kind}")
+            if "turso_usage.csv" in bundle["files"]:
+                with st.expander("Turso usage at generation (current billing cycle)"):
+                    st.dataframe(pd.read_csv(io.StringIO(bundle["files"]["turso_usage.csv"])), hide_index=True)
             sport = st.selectbox("Sport", ["All", *SPORTS], key=f"sport-{kind}")
             filename = "combined.csv" if sport == "All" else f"{sport.lower()}.csv"
             st.download_button("Download Results CSV", bundle["files"][filename],

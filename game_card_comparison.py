@@ -158,13 +158,15 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     challenger_total = None
     if not pending:
         challenger_total = number(total_challenger.get("projected_total"))
+    if not pending and sport in {"NBA", "WNBA"}:
+        challenger_margin = number(challenger.get("model_margin"))
     if not pending and sport in {"NFL", "CBB"}:
         challenger_margin = number(challenger.get("model_margin"))
         if challenger_margin is None:
-            if row.get("Challenger Status") == "Tracked":
-                challenger_margin = number(row.get("Challenger Model Margin"))
-            elif saved.get("challenger_status") == "Tracked":
+            if saved.get("challenger_status") == "Tracked":
                 challenger_margin = number(saved.get("challenger_model_margin"))
+            elif row.get("Challenger Status") == "Tracked":
+                challenger_margin = number(row.get("Challenger Model Margin"))
 
     def projection(value):
         if value is None:

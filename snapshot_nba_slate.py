@@ -49,7 +49,7 @@ def slate_date_for_args(date_value, timezone_name):
 
 
 def record_slate_date(slate_date, args):
-    slate, _ = build_current_slate(slate_date=slate_date)
+    slate, _ = build_current_slate(slate_date=slate_date, collect_boxes=True)
 
     if slate is None or slate.empty:
         reconcile_sport_markets("NBA")

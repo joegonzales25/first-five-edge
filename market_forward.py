@@ -23,6 +23,8 @@ def init_market_db(connection):
         status TEXT, home_score REAL, away_score REAL,
         UNIQUE(sport, game_id, model_version, market_version, track, track_version)
     )""")
+    connection.execute("""CREATE INDEX IF NOT EXISTS open_market_snapshots
+        ON market_forward_snapshots(sport) WHERE status IS NULL OR status!='Final'""")
     connection.execute("""CREATE TABLE IF NOT EXISTS market_forward_observations (
         id INTEGER PRIMARY KEY AUTOINCREMENT, sport TEXT NOT NULL, game_id TEXT NOT NULL,
         model_version TEXT NOT NULL, market_version TEXT NOT NULL, track TEXT NOT NULL, track_version TEXT NOT NULL,
@@ -42,7 +44,7 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
                and stored.get("snapshot_status") == "Pregame")
     context = valid_context(row.get("Market Context"), kickoff, now) if is_open else {}
     tracks = [("Baseline", model_version, number(stored.get("model_margin")), number(stored.get("projected_total")))]
-    if sport in {"NFL", "CBB"} and stored.get("challenger_status") == "Tracked":
+    if sport in {"NFL", "CBB", "NBA", "WNBA"} and stored.get("challenger_status") == "Tracked":
         # Spread challenger versions stay side-only; totals use a separate version.
         tracks.append(("Challenger", stored.get("challenger_model_version") or "unknown", number(stored.get("challenger_model_margin")), None))
     total_version = stored.get("challenger_total_version")
@@ -64,7 +66,7 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
             prediction_as_of = context.get("prediction_as_of") or str(now)
             if sport in {"NBA", "CBB"}:
                 prediction_as_of = stored.get("created_at")
-            if sport == "CBB" and track == "Challenger":
+            if sport in {"NBA", "WNBA", "CBB"} and track == "Challenger":
                 prediction_as_of = stored.get("challenger_created_at") or prediction_as_of
             paired = {**context, "model_margin": margin, "projected_total": total,
                       "prediction_as_of": prediction_as_of,
@@ -117,6 +119,16 @@ def load_market_snapshots(sport, model_version, market_version):
                 raise
         keys = {(row.get("game_id"), row.get("model_version"), row.get("market_version"), row.get("track_version")) for row in saved}
         predictions = load_total_records(connection, sport, model_version, market_version)
+        from challenger_totals import box_side
+        for row in predictions:
+            side = box_side(row)
+            if not side:
+                continue
+            version = side["challenger_model_version"]
+            if (row["game_id"], row["model_version"], row["market_version"], version) not in keys:
+                saved.append({**row, "track": "Challenger", "track_version": version,
+                              "market_context": json.dumps({"model_margin": side["challenger_model_margin"],
+                                  "prediction_as_of": row["created_at"], "quotes": []})})
         return saved + [total_market_record(row) for row in predictions
                         if (row["game_id"], row["model_version"], row["market_version"], row["total_version"]) not in keys]
     finally:

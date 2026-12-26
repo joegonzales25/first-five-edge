@@ -200,7 +200,7 @@ class ReportTests(unittest.TestCase):
         module = SimpleNamespace(connect=lambda: proxy)
         tables = {"cfb_model_history": [history], "market_forward_snapshots": [shared], "challenger_total_predictions": []}
         with patch.object(reports.importlib, "import_module", return_value=module), \
-                patch.object(reports, "read_table", side_effect=lambda connection, name: tables[name]), \
+                patch.object(reports, "read_table", side_effect=lambda connection, name, sport=None: tables[name]), \
                 patch.object(cfb_market, "valid_context", return_value=context):
             rows, health = reports.collect_sport("CFB")
         self.assertEqual(len([r for r in rows if r["Evaluation Basis"] == "Market comparison"]), 1)
@@ -211,7 +211,7 @@ class ReportTests(unittest.TestCase):
         tables = {"nba_model_history": [saved()], "market_forward_snapshots": [], "challenger_total_predictions": [total]}
         module = SimpleNamespace(connect=lambda: SimpleNamespace(close=lambda: None))
         with patch.object(reports.importlib, "import_module", return_value=module), \
-                patch.object(reports, "read_table", side_effect=lambda connection, name: tables[name]):
+                patch.object(reports, "read_table", side_effect=lambda connection, name, sport=None: tables[name]):
             rows, _ = reports.collect_sport("NBA")
         total_row = next(r for r in rows if r["Evaluation Basis"] == "Projection error")
         self.assertEqual(total_row["Result"], "Evaluated")

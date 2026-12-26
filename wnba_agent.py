@@ -180,7 +180,7 @@ def eastern_game_date(raw_value):
     return game_dt.date()
 
 
-def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None):
+def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, collect_boxes=False):
     config = WNBA_CONFIG
     target_date = slate_date or today or pd.Timestamp.today().date()
     games = load_wnba_current_season(
@@ -427,6 +427,9 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None)
     if not slate.empty:
         slate = slate.sort_values(["Sort Date", "Game"])
         slate = attach_total_challenger(slate, games, "WNBA")
+        if collect_boxes:
+            from basketball_boxes import enhance
+            slate = enhance(slate, games, "WNBA", target_date)
     return slate, {"season": season or target_date.year, "slate_date": target_date}
 
 

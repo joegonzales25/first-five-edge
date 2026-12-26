@@ -106,6 +106,15 @@ MODEL_DETAILS = {
 
 def challenger_details(sport):
     parts = []
+    if sport in {"NBA", "CBB", "WNBA"}:
+        from basketball_boxes import SPREAD, TOTAL
+        parts.append(
+            f"**Spread | {SPREAD} and Total | {TOTAL}**: Experimental opponent-adjusted points "
+            "per 100 estimated possessions, overtime-adjusted pace, effective shooting, turnovers, "
+            "offensive rebounding and free throw rates. Spread includes home court and capped rest. "
+            "Requires six prior same-season team box scores and three opponents each. No injuries, "
+            "travel distance or prices. Uncalibrated. Earlier versions below remain fallbacks."
+        )
     if sport == "NFL":
         parts.append(
             f"**Spread | {NFL_SPREAD_VERSION}**: Net EPA/play, early-down success, "
@@ -121,7 +130,7 @@ def challenger_details(sport):
             "to +/-35, neutral-aware home court, and capped rest effects. Requires "
             "five prior games and three opponents per team; sportsbook lines are not fitting inputs."
         )
-    elif sport in SETTINGS:
+    elif sport == "CFB":
         parts.append("**Spread**: No independent Challenger spread model is currently deployed.")
     if sport in SETTINGS:
         minimum = SETTINGS[sport]["minimum_games"]

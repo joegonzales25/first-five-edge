@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 from challenger_totals import record_total_predictions
+from market_forward import init_market_db, persist_market_row
 
 from history_backend_config import resolve_history_backend
 
@@ -60,7 +61,7 @@ def connect(db_path=DB_PATH):
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(db_path)
     connection.row_factory = sqlite3.Row
-    return connection
+    return ManagedConnection(connection)
 
 
 def row_to_dict(row, columns=None):
@@ -186,8 +187,6 @@ def safe_int(value):
 
 
 def safe_float(value):
-    if value is None or value == "":
-        return None
     try:
         if pd.isna(value):
             return None
@@ -555,6 +554,7 @@ def record_wnba_history(
     now = utc_now()
     with connect(db_path) as connection:
         init_db(connection)
+        init_market_db(connection)
         for _, row in slate.iterrows():
             game_id = row.get("Game ID") or row.get("game_id")
             if not game_id:
@@ -567,11 +567,12 @@ def record_wnba_history(
                 model_version,
             )
 
-            if existing is None and is_snapshot_eligible(row):
-                insert_prediction(
-                    connection,
-                    prediction_values(row, slate_date, market_version, model_version, now),
-                )
+            prediction = existing
+            if is_snapshot_eligible(row) and (not existing or not stored_snapshot_is_locked(existing)):
+                prediction = prediction_values(row, slate_date, market_version, model_version, now)
+            persist_market_row(connection, "WNBA", row, prediction, model_version, market_version, now)
+            if existing is None and prediction:
+                insert_prediction(connection, prediction)
                 counts["inserted"] += 1
                 continue
 
@@ -580,16 +581,7 @@ def record_wnba_history(
                 continue
 
             if is_snapshot_eligible(row) and not stored_snapshot_is_locked(existing):
-                update_prediction(
-                    connection,
-                    prediction_values(
-                        row,
-                        slate_date,
-                        market_version,
-                        model_version,
-                        now,
-                    ),
-                )
+                update_prediction(connection, prediction)
                 counts["updated"] += 1
                 continue
 

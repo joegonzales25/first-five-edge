@@ -147,7 +147,7 @@ def cbb_side_reasons(
     return reasons
 
 
-def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, cache_history=False):
+def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, cache_history=False, collect_boxes=False):
     config = CBB_CONFIG
     target_date = slate_date or today or pd.Timestamp.today().date()
     games = load_cbb_current_season(
@@ -337,6 +337,9 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None,
         slate = slate.sort_values(["Sort Date", "Game"])
         slate = attach_challenger(slate, games, target_date)
         slate = attach_total_challenger(slate, games, "CBB")
+        if collect_boxes:
+            from basketball_boxes import enhance
+            slate = enhance(slate, games, "CBB", target_date)
     return slate, {"season": season or target_date.year, "slate_date": target_date}
 
 
