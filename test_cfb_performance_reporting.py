@@ -55,7 +55,7 @@ class CfbReportingTests(unittest.TestCase):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
         names = {"render_cfb_performance_section", "render_cfb_model_performance",
-                 "cfb_filtered_history", "render_market_performance"}
+                 "cfb_filtered_history", "render_market_performance", "separate_experimental", "render_total_evaluation"}
         today = datetime.now(ZoneInfo("America/New_York")).date()
         rows = [saved_row(game_scope="Bowl"), saved_row(market="Scoring Environment", decision_tier="Lean", game_scope="CFP"),
                 saved_row(market="First Half", game_scope="Regular Season"), saved_row(game_id="old", slate_date="2000-01-01"),

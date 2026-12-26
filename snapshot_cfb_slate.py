@@ -37,7 +37,7 @@ def slate_date_for_args(date_value, timezone_name):
 def main():
     args = parse_args()
     slate_date = slate_date_for_args(args.date, args.timezone)
-    slate, _ = build_current_slate(
+    slate, metadata = build_current_slate(
         today=slate_date,
         slate_date=slate_date,
         days_ahead=0,
@@ -47,7 +47,7 @@ def main():
         print(f"No CFB games found for {slate_date}; no snapshot required.")
         return 0
     try:
-        slate = attach_pregame_analysis(slate)
+        slate = attach_pregame_analysis(slate, season_games=metadata.get("season_games"))
     except Exception as exc:
         print(f"CFB pregame comparison unavailable: {exc}")
     slate = attach_market_context(slate)
@@ -56,6 +56,7 @@ def main():
         slate_date,
         args.market_version,
         args.model_version,
+        season_games=metadata.get("season_games"),
     )
     print(
         f"Recorded CFB snapshot for {slate_date}: {len(slate)} games, "

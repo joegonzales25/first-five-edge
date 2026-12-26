@@ -1,4 +1,6 @@
+import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -15,12 +17,27 @@ ESPN_CFB_TEAMS_URL = (
     "https://site.web.api.espn.com/apis/site/v2/sports/football/"
     "college-football/teams"
 )
-POSTSEASON_KEYWORDS = (
-    "college football playoff",
-    "cfp",
-    "semifinal",
-    "national championship",
-)
+CFP_ROUNDS = ("CFP First Round", "CFP Quarterfinal", "CFP Semifinal", "CFP National Championship")
+SCOPE_FILTERS = ["All", "Regular Season", "Conference Championship", "Bowl", "CFP", *CFP_ROUNDS, "Unknown"]
+
+
+def scope_matches(label, selection):
+    return selection == "All" or label == selection or (selection == "CFP" and label in CFP_ROUNDS)
+
+
+def apply_history_scopes(rows, history):
+    """Join corrected scope to reporting copies without editing locked quote JSON."""
+    scopes = {str(r["game_id"]): r["game_scope"] for r in history
+              if r.get("game_scope") not in (None, "", "Unknown")}
+    for row in rows:
+        raw = row.get("market_context") or row.get("calculation")
+        try:
+            context = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            context = None
+        if not isinstance(context, dict):
+            context = {}
+        row["game_scope"] = scopes.get(str(row.get("game_id"))) or context.get("game_scope") or "Unknown"
 
 
 def cfbd_api_key():
@@ -216,9 +233,20 @@ def postseason_game_allowed(game: dict) -> bool:
 
 def cfb_game_scope(game: dict) -> str:
     season_type = str(game.get("season_type") or "").lower()
+    notes = re.sub(r"[^a-z0-9]+", " ", str(game.get("notes") or "").lower()).strip()
+    if re.search(r"\bfcs\b", notes):
+        return "Unknown"
+    if re.search(r"\b(college football playoff|cfp|national championship)\b", notes):
+        for pattern, label in zip(("first round|1st round", "quarter ?final", "semi ?final",
+                                   "national championship"), CFP_ROUNDS):
+            if re.search(pattern, notes):
+                return label
+        return "CFP"
+    if re.search(r"\b(conference|conference usa|cusa|sec|acc|big ten|big 10|big 12|big twelve|"
+                 r"pac 12|mountain west|sun belt|american|american athletic|aac|mac|mid american) championship\b", notes):
+        return "Conference Championship"
     if season_type == "postseason":
-        notes = str(game.get("notes") or "").lower()
-        return "CFP" if any(word in notes for word in POSTSEASON_KEYWORDS) else "Bowl"
+        return "Bowl" if re.search(r"\bbowl\b", notes) else "Unknown"
     return "Regular Season" if season_type == "regular" else "Unknown"
 
 
@@ -399,10 +427,14 @@ def normalize_espn_games(
         raw_season_type = str(season.get("slug") or "regular").lower()
         season_type = (
             "postseason"
-            if season.get("type") == 3 or "post" in raw_season_type
+            if str(season.get("type")) == "3" or "post" in raw_season_type
             else "regular"
         )
-        notes = espn_notes(competition)
+        notes = "; ".join(dict.fromkeys(str(v) for v in (
+            espn_notes(competition), espn_notes(event), competition.get("headline"),
+            event.get("headline"), event.get("name") if re.search(
+                r"\b(playoff|cfp|championship|bowl)\b", str(event.get("name")), re.I) else None
+        ) if v)) or None
         if season_type == "postseason" and not postseason_game_allowed(
             {"notes": notes}
         ):

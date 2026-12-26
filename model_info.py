@@ -71,7 +71,8 @@ MODEL_DETAILS = {
         ),
         "limitations": (
             "Unverified injuries, opt-outs, transfers, coaching changes, and quarterback "
-            "availability are warnings, not modeled adjustments. No direct sack-rate or "
+            "availability do not change projections. Unverified traditional bowl picks "
+            "are capped at Watch. No direct sack-rate or "
             "run/pass-percentage input. FBS-FCS matchups, insufficient preseason history, "
             "and fewer than three current-season games remain Watch-capped."
         ),

@@ -441,12 +441,50 @@ def update_result(connection, row_id, values, should_lock):
     )
 
 
+def repair_cfb_scopes(connection, games):
+    """Correct only classification metadata for matching ESPN events, never picks."""
+    from cfb_data import cfb_game_scope, CFP_ROUNDS
+
+    candidates = {}
+    for _, game in games.iterrows():
+        scope = cfb_game_scope(game)
+        if scope not in (*CFP_ROUNDS, "CFP", "Bowl", "Conference Championship"):
+            continue
+        key = (str(game["game_id"]), int(game["season"]),
+               game["game_date_dt"].tz_convert("America/New_York").date().isoformat(),
+               game["away_team"], game["home_team"])
+        candidates.setdefault(key, set()).add(scope)
+    if not candidates:
+        return 0
+    ids = sorted({key[0] for key in candidates})
+    placeholders = ",".join("?" for _ in ids)
+    rows = fetch_rows(connection, f"""SELECT id, game_id, season, slate_date, away_team, home_team, game_scope
+        FROM cfb_model_history WHERE game_id IN ({placeholders}) AND
+        (game_scope IS NULL OR game_scope IN ('', 'Unknown', 'CFP', 'Regular Season', 'Bowl'))""",
+        tuple(ids))
+    changed = 0
+    for row in rows:
+        key = tuple(row[k] for k in ("game_id", "season", "slate_date", "away_team", "home_team"))
+        labels = candidates.get(key, set())
+        if len(labels) != 1:
+            continue
+        label = next(iter(labels))
+        old = row["game_scope"]
+        if label == old or (old == "CFP" and label not in CFP_ROUNDS):
+            continue
+        connection.execute("UPDATE cfb_model_history SET game_scope=? WHERE id=? AND game_scope IS ?",
+                           (label, row["id"], old))
+        changed += 1
+    return changed
+
+
 def record_cfb_history(
     slate,
     slate_date,
     market_version,
     model_version,
     db_path=DB_PATH,
+    season_games=None,
 ):
     counts = {
         "inserted": 0,
@@ -461,6 +499,8 @@ def record_cfb_history(
     now_text = now.isoformat(timespec="microseconds")
     with connect(db_path) as connection:
         init_db(connection)
+        if season_games is not None:
+            counts["scope_corrections"] = repair_cfb_scopes(connection, season_games)
         for _, row in slate.iterrows():
             game_id = row.get("Game ID")
             if not game_id:

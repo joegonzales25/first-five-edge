@@ -64,12 +64,15 @@ def render_reports():
             results = bundle["files"][filename]
             text = bundle["files"]["period_summary.csv"]
             frame = pd.read_csv(io.StringIO(text)) if text.strip() else pd.DataFrame()
-            if sport == "NFL" and "NFL Scope" in frame:
-                selection = st.selectbox("Game Scope", nfl_scope.FILTERS, key=f"nfl-scope-{kind}")
+            if sport in ("NFL", "CFB") and f"{sport} Scope" in frame:
+                import cfb_data
+                filters, matches = ((cfb_data.SCOPE_FILTERS, cfb_data.scope_matches) if sport == "CFB"
+                                    else (nfl_scope.FILTERS, nfl_scope.matches))
+                selection = st.selectbox("Game Scope", filters, key=f"{sport.lower()}-scope-{kind}")
                 if selection != "All":
-                    frame = frame.loc[frame["NFL Scope"].map(lambda value: nfl_scope.matches(value, selection))]
+                    frame = frame.loc[frame[f"{sport} Scope"].map(lambda value: matches(value, selection))]
                     rows = pd.read_csv(io.StringIO(results), dtype=str, keep_default_na=False)
-                    results = rows.loc[rows["Game Scope"].map(lambda value: nfl_scope.matches(value, selection))].to_csv(index=False)
+                    results = rows.loc[rows["Game Scope"].map(lambda value: matches(value, selection))].to_csv(index=False)
             st.download_button("Download Results CSV", results,
                                file_name=f"{kind.lower()}-{report_date}-{filename}", mime="text/csv",
                                icon=":material/download:", key=f"results-{kind}")

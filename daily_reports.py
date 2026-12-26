@@ -218,6 +218,11 @@ def collect_sport(sport):
         totals = read_table(connection, "challenger_total_predictions", sport) if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
     finally:
         connection.close()
+    if sport == "CFB":
+        from cfb_data import apply_history_scopes
+        apply_history_scopes(markets + totals, history)
+        for row in history:
+            row["game_scope"] = row.get("game_scope") or "Unknown"
     if sport == "NFL":
         import nfl_scope
         scopes = {}
@@ -348,9 +353,11 @@ def summary(frame, extra=()):
         return pd.DataFrame()
     if "Challenger Maturity" in frame and frame["Challenger Maturity"].notna().any():
         group_fields.append("Challenger Maturity")
-    if "Game Scope" in frame and frame["Sport"].eq("NFL").any():
-        frame = frame.assign(**{"NFL Scope": frame["Game Scope"].where(frame["Sport"].eq("NFL"))})
-        group_fields.append("NFL Scope")
+    for sport in ("NFL", "CFB"):
+        if "Game Scope" in frame and frame["Sport"].eq(sport).any():
+            label = f"{sport} Scope"
+            frame = frame.assign(**{label: frame["Game Scope"].where(frame["Sport"].eq(sport))})
+            group_fields.append(label)
     for keys, group in frame.groupby(group_fields, dropna=False):
         results = group["Result"]
         wins = int(results.isin(["Correct", "Cover"]).sum())

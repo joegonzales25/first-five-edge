@@ -351,10 +351,11 @@ def build_current_slate(
             scoring_segment = cap_segment(scoring_segment, "Watch")
             first_half_segment = cap_segment(first_half_segment, "Watch")
 
-        # Availability remains a recorded warning, not a full-game tier cap.
         downgrade_reasons.append("Availability unverified")
         game_scope = cfb_game_scope(game)
         if game_scope == "Bowl":
+            side_segment = cap_segment(side_segment, "Watch")
+            scoring_segment = cap_segment(scoring_segment, "Watch")
             downgrade_reasons.append(
                 "Bowl roster availability unverified: opt-outs, transfers and coaching changes"
             )
@@ -497,6 +498,7 @@ def build_current_slate(
                 "Away Prior Influence": away_state.prior_influence(),
                 "Home Prior Influence": home_state.prior_influence(),
                 "Neutral Site": neutral,
+                "Venue": game.get("venue"),
                 "FBS vs FCS": fbs_vs_fcs,
                 "Availability Status": "Unverified",
                 "Data Quality": "Limited" if downgrade_reasons else "Complete",
@@ -531,6 +533,7 @@ def build_current_slate(
         slate = slate.sort_values(["Sort Date", "Game"]).reset_index(drop=True)
         slate = attach_total_challenger(slate, games, "CFB")
     return slate, {
-        "season": season or target_date.year,
+        "season": model_season,
+        "season_games": games,
         "slate_date": target_date,
     }

@@ -23,6 +23,26 @@ def game(game_id, kickoff, away="Alpha", home="Beta", completed=True, away_class
 
 
 class CfbPregameAnalysisTests(unittest.TestCase):
+    def test_postseason_context_uses_prior_finals_and_observed_stats(self):
+        games = pd.DataFrame([
+            dict(game("1", "2026-12-18T18:00Z", home="Gamma"), season_type="postseason",
+                 notes="CFP First Round", home_rank=7),
+            game("2", "2026-11-01T18:00Z", away="Gamma"),
+            game("3", "2027-01-02T18:00Z")])
+        box = {"1": {"attempts": 28, "carries": 32, "sacks": 3, "turnovers": 1},
+               "2": {"attempts": 27, "carries": 30, "sacks": 2, "turnovers": 3}}
+        result = build_analysis(games, {"1": box}, 2026, "Alpha", "Beta", "2026-12-31T12:00Z",
+                                {"Game Scope": "CFP Quarterfinal", "Scheduled Kickoff": "2027-01-01T18:00Z"})
+        context = result["teams"]["Alpha"]["playoff"]
+        self.assertEqual(context["Run %"], "50.0%")
+        self.assertEqual(context["Sacks allowed / dropback"], "6.7%")
+        self.assertEqual(context["Sacks made / dropback"], "10.0%")
+        self.assertEqual(context["vs known CFP teams"], "0-1-0")
+        self.assertEqual(context["vs ranked"], "0-1-0")
+        self.assertEqual(context["Days since game"], 14)
+        self.assertIsNone(result["teams"]["Beta"]["playoff"]["Run %"])
+        self.assertEqual(result["common_opponents"]["Gamma"], {"Alpha": "20 / 30", "Beta": "30 / 20"})
+
     @patch("cfb_pregame_analysis.requests.get")
     @patch("cfb_pregame_analysis.fetch_espn_fbs_teams", return_value={"1": "SEC", "2": "ACC"})
     def test_combines_team_schedules_and_rejects_wrong_season(self, teams, get):

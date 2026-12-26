@@ -4482,13 +4482,28 @@ def render_nfl_pregame_comparison(row):
     context = teams.get(away, {}).get("playoff")
     if context:
         st.markdown("#### Postseason Matchup")
+        if is_cfb and analysis.get("venue"):
+            st.caption(f"Venue: {analysis['venue']}")
         lines = [f"| Metric | {away} | {home} |", "|---|---|---|"]
         for label in context:
             values = [teams.get(team, {}).get("playoff", {}).get(label) for team in (away, home)]
             lines.append(" | ".join([label, *(str(v) if v is not None else "N/A" for v in values)]))
         st.markdown("\n".join(lines))
-        st.caption("Opponent win %: regular season, weighted by meetings. Records: W-L-T, including "
-                   "completed playoff games against known qualifiers. Run/pass: carries and pass attempts.")
+        if is_cfb:
+            st.caption("FBS opponent win % excludes games against the team shown, weighted by meetings. "
+                       "W-L-T vs recorded top-25 opponents and CFP teams from prior rounds or this game. "
+                       "Run/pass estimates count sacks as dropbacks. Rates use available boxscores only.")
+            st.markdown("#### Common Opponents")
+            common = analysis.get("common_opponents")
+            if common:
+                st.caption("Average points scored / allowed")
+                st.markdown("\n".join([f"| Opponent | {away} | {home} |", "|---|---|---|",
+                    *(f"| {name} | {values[away]} | {values[home]} |" for name, values in common.items())]))
+            else:
+                st.caption("No shared opponents in completed games.")
+        else:
+            st.caption("Opponent win %: regular season, weighted by meetings. Records: W-L-T, including "
+                       "completed playoff games against known qualifiers. Run/pass: carries and pass attempts.")
 
     def cell(summary, key, reference=None):
         value = summary.get(key)
@@ -4944,11 +4959,14 @@ def cfb_availability_notice(row):
         return ""
     if row.get("Game Scope") == "Bowl":
         return '<div class="muted">Bowl | Roster availability unverified: opt-outs, transfers and coaching changes</div>'
+    from cfb_data import SCOPE_FILTERS
+    scope = row.get("Game Scope")
+    prefix = f"{scope} | " if scope in SCOPE_FILTERS[1:] else ""
     reasons = str(row.get("Downgrade Reasons", "")).lower()
     status = str(row.get("Availability Status", "")).lower()
     if "availability" in reasons or status in {"unverified", "incomplete"}:
-        return '<div class="muted">Availability unverified</div>'
-    return ""
+        return f'<div class="muted">{prefix}Availability unverified</div>'
+    return f'<div class="muted">{scope}</div>' if prefix else ""
 
 
 def render_cfb_analysis(row):
@@ -6016,7 +6034,9 @@ def render_market_performance(sport):
         if sport == "CFB":
             history = load_cfb_history()
             saved, report_rows = cfb_market_report_data(history)
-            total_saved = load_sport_market_history(sport, None, None)
+            import cfb_data
+            total_saved = [dict(r) for r in load_sport_market_history(sport, None, None)]
+            cfb_data.apply_history_scopes(total_saved, history)
             saved += total_saved
             report_rows += market_report(total_saved)
             report = pd.DataFrame(report_rows)
@@ -6035,9 +6055,11 @@ def render_market_performance(sport):
     scope_filter = "All"
     if sport == "CFB":
         scope_filter = st.selectbox(
-            "Game Scope", ["All", "Regular Season", "CFP", "Bowl", "Unknown"],
+            "Game Scope", cfb_data.SCOPE_FILTERS,
             key="cfb_market_scope",
         )
+        saved = [r for r in saved if cfb_data.scope_matches(r.get("game_scope") or "Unknown", scope_filter)]
+        history = [r for r in history if cfb_data.scope_matches(r.get("game_scope") or "Unknown", scope_filter)]
     controls = st.columns(3 if tracks_available else 2)
     track = controls[0].selectbox("Model Track", ["Both", "Baseline", "Challenger"], key=f"{prefix}_market_track") if tracks_available else "Baseline"
     market = controls[1 if tracks_available else 0].selectbox("Market", ["All", "Spread", "Total"], key=f"{prefix}_market_type")
@@ -6087,7 +6109,7 @@ def render_market_performance(sport):
     if sport == "NFL" and scope_filter != "All" and not scoped.empty:
         scoped = scoped[scoped["Game Scope"].map(lambda label: nfl_scope.matches(label, scope_filter))]
     if sport == "CFB" and scope_filter != "All" and not scoped.empty:
-        scoped = scoped[scoped["Game Scope"] == scope_filter]
+        scoped = scoped[scoped["Game Scope"].map(lambda label: cfb_data.scope_matches(label, scope_filter))]
     selected = filter_market_report(scoped, track=track, market=market, result=result, band=band)
     selected = separate_experimental(selected)
     if "Challenger Maturity" in scoped:
@@ -6117,8 +6139,6 @@ def render_market_performance(sport):
             row for row in saved if in_date_range(row.get("slate_date"))
             and (version is None or row.get("model_version") == version)
         ]))
-        if sport == "CFB" and scope_filter != "All" and not evaluation.empty:
-            evaluation = evaluation[evaluation["Game Scope"] == scope_filter]
         if evaluation.empty:
             st.caption("No settled challenger total forecasts in this date and release range.")
         else:
@@ -8852,13 +8872,14 @@ def render_cfb_model_performance():
             key="cfb_performance_model_filter",
         )
 
+    import cfb_data
     scope_filter = st.selectbox(
-        "Game Scope", ["All", "Regular Season", "CFP", "Bowl", "Unknown"],
+        "Game Scope", cfb_data.SCOPE_FILTERS,
         key="cfb_model_scope",
     )
     source_rows = all_rows if model_filter == "All" else current_rows
     if scope_filter != "All":
-        source_rows = [r for r in source_rows if (r.get("game_scope") or "Unknown") == scope_filter]
+        source_rows = [r for r in source_rows if cfb_data.scope_matches(r.get("game_scope") or "Unknown", scope_filter)]
     date_range = None
     if window_filter == "Custom":
         today = datetime.now(ZoneInfo(FALLBACK_TIMEZONE)).date()

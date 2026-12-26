@@ -45,6 +45,18 @@ def frame(rows):
 
 
 class ReportTests(unittest.TestCase):
+    def test_cfb_rounds_and_bowls_stay_separate(self):
+        from cfb_data import apply_history_scopes
+        quote = {"game_id": "1", "market_context": '{"game_scope":"Bowl"}'}
+        apply_history_scopes([quote], [saved(game_scope="CFP Quarterfinal")])
+        self.assertEqual(quote["game_scope"], "CFP Quarterfinal")
+        self.assertEqual(quote["market_context"], '{"game_scope":"Bowl"}')
+        rows = [record(**{"Sport": "CFB", "Game Scope": scope}) for scope in
+                ("CFP First Round", quote["game_scope"], "Bowl")]
+        summary = reports.summary(frame(rows))
+        self.assertEqual(set(summary["CFB Scope"]), {"CFP First Round", "CFP Quarterfinal", "Bowl"})
+        self.assertEqual(summary["Rows"].sum(), 3)
+
     def setUp(self):
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row

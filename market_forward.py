@@ -227,6 +227,8 @@ def market_report(records):
                 away = number(saved.get("away_score"))
                 error = abs(actual + away - context["projected_total"]) if actual is not None and away is not None and str(saved.get("status")).lower().startswith("final") else None
                 extra = {"Component": "Challenger Total", "Game Scope": context.get("game_scope") or "Unknown", "Total Error": error}
+            if saved.get("sport") == "CFB":
+                extra["Game Scope"] = saved.get("game_scope") or context.get("game_scope") or "Unknown"
             if saved.get("sport") == "NFL":
                 extra["Game Scope"] = context.get("game_scope") or saved.get("game_scope") or "Unknown"
             if saved.get("sport") in {"NBA", "CBB", "WNBA", "NFL"} and saved.get("track") == "Challenger":

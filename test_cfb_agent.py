@@ -64,8 +64,11 @@ def current_game():
 
 
 class CfbAgentTests(unittest.TestCase):
-    def policy_slate(self, margin=16, games=3, prior=6, classification="FBS"):
+    def policy_slate(self, margin=16, games=3, prior=6, classification="FBS", title=None):
         frame = current_game()
+        if title:
+            frame["season_type"] = "postseason"
+            frame["notes"] = title
         frame.loc[0, "home_classification"] = classification
         away = TeamState(preseason_rating=1500 + margin * 25, current_rating=1500 + margin * 25,
                          prior_games=prior, games=games, preseason_offense=60, preseason_defense=10,
@@ -76,6 +79,14 @@ class CfbAgentTests(unittest.TestCase):
                 patch("cfb_agent.load_cfb_prior_season", return_value=prior_games()), \
                 patch("cfb_agent.team_state", side_effect=[away, home]):
             return build_current_slate(season=2026, slate_date=date(2026, 8, 29))[0]
+
+    def test_bowl_cap_is_not_applied_to_cfp(self):
+        bowl = self.policy_slate(title="Cure Bowl").iloc[0]
+        cfp = self.policy_slate(title="CFP Quarterfinal Rose Bowl").iloc[0]
+        self.assertEqual(bowl["Side Tracking Segment"], "Watch")
+        self.assertEqual(bowl["Scoring Tracking Segment"], "Watch")
+        self.assertEqual(cfp["Side Tracking Segment"], "Official")
+        self.assertEqual(cfp["Scoring Tracking Segment"], "Lean")
 
     def test_availability_warning_does_not_cap_qualified_sides_or_scoring(self):
         for margin, tier, confidence in [(16, "Official", "A"), (10, "Official", "B"),

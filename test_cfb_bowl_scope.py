@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from cfb_agent import build_current_slate
-from cfb_data import cfb_game_scope, normalize_cfbd_games
+from cfb_data import cfb_game_scope, normalize_cfbd_games, scope_matches
+from cfb_model_history import repair_cfb_scopes
 from cfb_model_history import init_db, prediction_values, MARKETS, insert_prediction
 from performance_reporting import cfb_report_details
 from cfb_market import forward_rows
@@ -15,10 +16,14 @@ from test_cfb_agent import current_game, prior_games
 
 class CFBBowlScopeTests(unittest.TestCase):
     def test_scope_distinguishes_bowls_cfp_regular_and_legacy(self):
-        for notes, expected in [("Cure Bowl", "Bowl"), ("", "Bowl"),
-                                ("College Football Playoff First Round", "CFP"),
-                                ("Rose Bowl - CFP Quarterfinal", "CFP")]:
+        for notes, expected in [("Cure Bowl", "Bowl"), ("", "Unknown"),
+                                ("College Football Playoff First Round", "CFP First Round"),
+                                ("Rose Bowl - CFP Quarterfinal", "CFP Quarterfinal"),
+                                ("CFP Semi-final", "CFP Semifinal"),
+                                ("CFP National Championship", "CFP National Championship")]:
             self.assertEqual(cfb_game_scope({"season_type": "postseason", "notes": notes}), expected)
+            self.assertEqual(scope_matches(expected, "CFP"), expected.startswith("CFP"))
+        self.assertEqual(cfb_game_scope({"season_type": "regular", "notes": "SEC Championship"}), "Conference Championship")
         self.assertEqual(cfb_game_scope({"season_type": "regular"}), "Regular Season")
         self.assertEqual(cfb_game_scope({}), "Unknown")
 
@@ -48,6 +53,13 @@ class CFBBowlScopeTests(unittest.TestCase):
             insert_prediction(connection, values)
             saved = dict(connection.execute("SELECT * FROM cfb_model_history").fetchone())
             self.assertEqual(saved["game_scope"], "Bowl")
+            connection.execute("UPDATE cfb_model_history SET snapshot_status='Locked'")
+            game["notes"] = "CFP Quarterfinal - Rose Bowl"
+            self.assertEqual(repair_cfb_scopes(connection, game.assign(home_team="Another")), 0)
+            self.assertEqual(repair_cfb_scopes(connection, game), 1)
+            self.assertEqual(repair_cfb_scopes(connection, game), 0)
+            updated = dict(connection.execute("SELECT * FROM cfb_model_history").fetchone())
+            self.assertEqual(updated, dict(saved, game_scope="CFP Quarterfinal", snapshot_status="Locked"))
             self.assertIn("Bowl roster", saved["downgrade_reasons"])
             saved.update(snapshot_status="Locked", decision_tier="Watch")
             self.assertEqual(cfb_report_details([saved]).iloc[0]["Game Scope"], "Bowl")

@@ -342,7 +342,7 @@ def totals_evaluation(records):
         error = projected - home - away
         evaluated.append({"Game": record.get("game"), "Slate": record.get("slate_date"),
                           "Challenger Maturity": stored_maturity(context.get("calculation")),
-                          "Game Scope": context.get("game_scope") or "Unknown",
+                          "Game Scope": record.get("game_scope") or context.get("game_scope") or "Unknown",
                           "Totals Version": record.get("track_version"), "Projected Total": projected,
                           "Actual Total": home + away, "Absolute Error": round(abs(error), 2),
                           "Projection Bias": round(error, 2)})
