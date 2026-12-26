@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+from base64 import b64encode
 from datetime import datetime, timedelta, timezone
 from html import escape
 from io import StringIO
@@ -3594,23 +3595,27 @@ MARKET_TITLES = {
 
 def render_market_title(sport):
     icon, color = MARKET_TITLES[sport]
+    # Streamlit can strip inline SVG elements from st.html.
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-22 -22 44 44" '
+        f'fill="none" stroke="{color}" color="{color}" stroke-width="2.1" '
+        f'stroke-linecap="round" stroke-linejoin="round">{SPORT_ICONS[icon]}</svg>'
+    )
+    image = b64encode(svg.encode()).decode("ascii")
     st.html(f"""
         <style>
         h1.market-heading {{
             display: flex; align-items: center; gap: 12px;
             font-size: 26px; line-height: 1.2; padding: 0.5rem 0;
         }}
-        .market-heading svg {{ flex: none; width: 40px; height: 40px; }}
+        .market-heading img {{ flex: none; width: 40px; height: 40px; }}
         @media (max-width: 480px) {{
             h1.market-heading {{ font-size: 22px; gap: 9px; }}
-            .market-heading svg {{ width: 34px; height: 34px; }}
+            .market-heading img {{ width: 34px; height: 34px; }}
         }}
         </style>
         <h1 class="market-heading">
-            <svg aria-hidden="true" viewBox="-22 -22 44 44" fill="none" stroke="{color}"
-                 style="color:{color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                {SPORT_ICONS[icon]}
-            </svg>
+            <img alt="" src="data:image/svg+xml;base64,{image}">
             {sport} Edge Detector
         </h1>
     """)
