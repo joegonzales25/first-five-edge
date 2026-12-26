@@ -34,7 +34,6 @@ MODEL_DETAILS = {
             "or projected run margins. Missing probable pitchers and small first-inning "
             "samples can restrict signals. No independent Challenger is currently deployed."
         ),
-        "kaizen": "Validate first-inning sample gates and starter/offense/bullpen contributions separately using locked forward results.",
     },
     "NFL": {
         "scope": "Full-game winner/margin and total projections; early-game context is separate from an independently tested halftime model.",
@@ -50,19 +49,16 @@ MODEL_DETAILS = {
             "input. Challenger feature coverage must be complete before a spread forecast "
             "is available. Grades are not cover probabilities."
         ),
-        "kaizen": "Measure total bias, weather sensitivity, and matched QB1/Challenger spread results before changing weights.",
     },
     "NBA": {
         "scope": "Full-game winner/margin and total projections; no independent first-half forecast.",
         "factors": BASKETBALL_FACTORS,
         "limitations": "No player-level injury, starting-lineup, possession-efficiency, or measured-pace adjustment. Small histories restrict confidence; grades are not cover probabilities.",
-        "kaizen": "Track total bias and performance by rest situation; evaluate opponent-adjusted Challenger totals on new games.",
     },
     "CBB": {
         "scope": "Men's college basketball full-game winner/margin and total projections; no independent first-half forecast.",
         "factors": BASKETBALL_FACTORS + " Neutral sites remove the home-court adjustment and cap A confidence to B.",
         "limitations": "Baseline ratings do not jointly adjust for strength of opponents. No player availability or possession-efficiency model. Early-season and low-division schedule coverage remain limitations.",
-        "kaizen": "Compare MAD1 and the opponent-adjusted spread Challenger on identical captured lines; monitor early-season coverage and total bias.",
     },
     "CFB": {
         "scope": "Full-game team side and total projections; first-half direction is a Watch-capped discovery signal, not an independent model.",
@@ -79,13 +75,11 @@ MODEL_DETAILS = {
             "run/pass-percentage input. FBS-FCS matchups, insufficient preseason history, "
             "and fewer than three current-season games remain Watch-capped."
         ),
-        "kaizen": "Evaluate bowl versus regular-season bias and large spread disagreements; test opponent and roster context before adding it to BCS1.",
     },
     "WNBA": {
         "scope": "Full-game winner/margin and total projections; early-game views do not supply an independent halftime model.",
         "factors": BASKETBALL_FACTORS,
         "limitations": "Uses WNBA-only results. No player-level injury, lineup, possession-efficiency, or measured-pace adjustment. Limited histories restrict confidence; grades are not cover probabilities.",
-        "kaizen": "Accumulate WNBA-only forward results, track rest-related errors, and compare independent Challenger total bias and accuracy.",
     },
     "MLS": {
         "scope": "Regular-season double chance, full-match result, goals environment, and BTTS discovery signals; first half is a placeholder.",
@@ -97,7 +91,6 @@ MODEL_DETAILS = {
             "alongside projected goals."
         ),
         "limitations": "Not an expected-goals or player-availability model. No independent Challenger is currently deployed. Draw risk and limited history constrain signals; grades are not calibrated probabilities.",
-        "kaizen": "Evaluate double chance separately from exact results, goals, and BTTS; measure draw handling before expanding scope.",
     },
     "NHL": {
         "scope": "Full-game moneyline direction; goals environment is discovery context and first period is a placeholder.",
@@ -107,7 +100,6 @@ MODEL_DETAILS = {
             "blends both teams' recent game totals with league scoring."
         ),
         "limitations": "No confirmed-goalie, injury, lineup, shot-quality, or expected-goals adjustment. No independent Challenger is currently deployed. Grades are not price-based value or calibrated win probabilities.",
-        "kaizen": "Measure errors by rest situation and history depth; validate goalie and shot-quality inputs before proposing a new version.",
     },
 }
 
@@ -166,9 +158,4 @@ def model_info_markdown(sport, version):
 
 {details['limitations']} All outputs are informational, not betting advice or a calibrated betting edge.
 
-**Kaizen | Continuous Improvement**
-
-Evaluation priority: {details['kaizen']}
-
-These are evaluation priorities, not deployed features or automatic model updates. Proposed changes need a new version and chronological forward testing. Compare sample size, projection error/bias, and market results where captured quotes exist before promotion. Preserve locked historical predictions. Challenger keeps its name until a promotion is approved.
 """

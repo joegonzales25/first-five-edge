@@ -27,10 +27,12 @@ class ModelInfoTests(unittest.TestCase):
         for sport in MODEL_DETAILS:
             text = model_info_markdown(sport, "fixture-version")
             self.assertIn(f"### {MODEL_NAMES.get(sport, 'Baseline')} | fixture-version", text)
-            for heading in ("Model Scope", "Pick Factors", "Challenger", "Limitations", "Kaizen"):
+            for heading in ("Model Scope", "Pick Factors", "Challenger", "Limitations"):
                 self.assertIn(heading, text)
-            self.assertIn("not deployed features or automatic model updates", text)
-            self.assertIn("Preserve locked historical predictions", text)
+            self.assertNotIn("Kaizen", text)
+            self.assertNotIn("Continuous Improvement", text)
+            self.assertNotIn("Evaluation priority", text)
+            self.assertNotIn("automatic model updates", text)
 
     def test_independent_challenger_versions_and_history_requirements(self):
         for sport, settings in SETTINGS.items():
@@ -84,6 +86,8 @@ class ModelInfoTests(unittest.TestCase):
                 self.assertEqual(app.sidebar.expander[0].label, f"{sport} Model Info")
                 text = app.sidebar.markdown[0].value
                 self.assertIn("Pick Factors", text)
+                self.assertNotIn("Kaizen", text)
+                self.assertNotIn("Evaluation priority", text)
                 self.assertNotIn("Storage Backend", text)
                 self.assertNotIn("Snapshots", text)
 
