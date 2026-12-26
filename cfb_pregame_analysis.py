@@ -212,4 +212,9 @@ def attach_pregame_analysis(slate, now=None, season_games=None):
         for index, row in rows.iterrows():
             analysis = build_analysis(games, stats, season, row["Away"], row["Home"], cutoff, row)
             result.at[index, "Pregame Analysis"] = json.dumps(analysis, allow_nan=False)
+        try:
+            from cfb_challenger import attach_spreads
+            attach_spreads(result, rows, eligible, stats, season)
+        except (ValueError, TypeError, KeyError, ArithmeticError, RuntimeError) as exc:
+            print(f"CFB Challenger spread unavailable: {exc}")
     return result

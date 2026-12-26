@@ -199,7 +199,7 @@ def market_rows(sport, saved):
         base = base_row(sport, saved, saved.get("track", "Baseline"), saved.get("track_version"))
         item = {**base, **comparison, "Evaluation Basis": "Market comparison",
                 "Pick": comparison["Comparison"], "Confidence": None}
-        if sport in {"NBA", "WNBA", "CBB", "NFL"} and saved.get("track") == "Challenger":
+        if sport in {"NBA", "WNBA", "CBB", "NFL", "CFB"} and saved.get("track") == "Challenger":
             item["Challenger Maturity"] = stored_maturity(context) or stored_maturity(context.get("calculation"))
         projection, line = number(item.get("Model Projection")), number(item.get("Market Line"))
         if comparison["Market"] == "Spread" and projection is not None and line is not None:
@@ -269,9 +269,9 @@ def collect_sport(sport):
             pick = side["challenger_predicted_winner"]
             margin = side["challenger_model_margin"]
             item = {**base_row(sport, saved, "Challenger", side["challenger_model_version"]),
-                    "Challenger Maturity": row["Challenger Maturity"],
-                    "Market": "Side", "Evaluation Basis": "Outright winner", "Pick": pick,
-                    "Picked Team": pick, "Model Projection": margin, "Factors": saved["calculation"],
+                    "Challenger Maturity": stored_maturity(side["challenger_calculation"]),
+                    "Market": "Full Game" if sport == "CFB" else "Side", "Evaluation Basis": "Outright winner", "Pick": pick,
+                    "Picked Team": pick, "Model Projection": margin, "Factors": side["challenger_calculation"],
                     "Result": "Pending"}
             add_error(item, saved, margin)
             if "Projection Error" in item:

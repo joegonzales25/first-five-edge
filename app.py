@@ -8479,7 +8479,29 @@ def render_sport_market_comparison(row, sport):
                 )))
             render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading="Challenger Total vs Market")
             continue
-        title = "Model vs Market" if sport == "CFB" else f"Model vs Market: {item['track']}"
+        if sport == "CFB" and item.get("track") == "Challenger":
+            try:
+                factors = json.loads(context.get("calculation") or "{}")
+            except (ValueError, TypeError):
+                factors = {}
+            if not isinstance(factors, dict):
+                factors = {}
+            st.markdown("### Challenger Spread (Experimental)")
+            st.caption(f"{item.get('track_version')} | Data maturity: {factors.get('maturity', 'N/A')}")
+            lines = ["| Home margin factors | Points |", "|---|---:|"]
+            for label, value in (
+                ("Home rating", factors.get("home", {}).get("rating")),
+                ("Away rating (subtracted)", factors.get("away", {}).get("rating")),
+                ("Home field", factors.get("home_field")),
+                ("Sack rate adjustment", factors.get("sack_adjustment")),
+                ("Turnover adjustment", factors.get("turnover_adjustment")),
+                ("Projected home margin", factors.get("margin")),
+            ):
+                display = f"{value:+.2f}" if value is not None else "N/A"
+                lines.append(f"| {label} | {display} |")
+            st.markdown("\n".join(lines))
+        title = ("Challenger Spread vs Market" if sport == "CFB" and item.get("track") == "Challenger"
+                 else f"Model vs Market: {item['track']}")
         render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading=title)
 
 

@@ -194,18 +194,21 @@ def total_market_record(prediction):
 
 def box_side(stored):
     # CBB already freezes its spread in cbb_model_history.
-    if stored.get("sport") not in {"NBA", "WNBA"}:
+    if stored.get("sport") not in {"NBA", "WNBA", "CFB"}:
         return {}
     try:
         calc = json.loads(stored.get("calculation") or "{}")
     except (ValueError, TypeError):
         return {}
+    if stored["sport"] == "CFB" and isinstance(calc, dict):
+        calc = calc.get("spread")
     if (not isinstance(calc, dict) or not calc.get("spread_version")
             or not calc.get("winner") or number(calc.get("margin")) is None):
         return {}
     return {"challenger_model_version": calc["spread_version"], "challenger_status": "Tracked",
             "challenger_model_margin": calc["margin"], "challenger_predicted_winner": calc["winner"],
-            "challenger_created_at": stored["created_at"], "challenger_calculation": stored["calculation"]}
+            "challenger_created_at": stored["created_at"],
+            "challenger_calculation": json.dumps(calc) if stored["sport"] == "CFB" else stored["calculation"]}
 
 
 def record_total_predictions(connection, sport, slate, slate_date, market_version, model_version, now):

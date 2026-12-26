@@ -147,7 +147,19 @@ def challenger_details(sport):
             "five prior games and three opponents per team; sportsbook lines are not fitting inputs."
         )
     elif sport == "CFB":
-        parts.append("**Spread**: No independent Challenger spread model is currently deployed.")
+        from cfb_challenger import VERSION, LEVELS
+        parts.append(
+            f"**Spread | {VERSION}**: Experimental opponent-adjusted FBS margins from prior "
+            "current-season finals, including completed postseason rounds. Margins capped "
+            "at 35 points; ridge shrinkage reduces the influence of sparse schedules. "
+            "Home field adds 2.5 points except at neutral sites. Net sack rate and turnover "
+            "margin adjustments are each capped at one point and require four usable games "
+            "per team. Neither BCS1 nor sportsbook lines enter the projection."
+        )
+        parts.append("**Spread maturity (games / distinct opponents)**: " +
+                     ", ".join(f"{g}: {n}/{o}" for g, n, o in LEVELS) +
+                     ". Lower team grade applies. Below C or an even projection: no pick. "
+                     "Maturity is not confidence. Roster changes are not modeled.")
     if sport in SETTINGS:
         minimum = SETTINGS[sport]["minimum_games"]
         opponents = "two" if sport == "NFL" else "three"

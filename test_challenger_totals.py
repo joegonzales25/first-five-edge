@@ -102,6 +102,30 @@ class TotalModelTests(unittest.TestCase):
 
 
 class TotalStorageTests(unittest.TestCase):
+    def test_cfb_freezes_spread_separately_from_total_and_grades_both(self):
+        from cfb_challenger import VERSION as spread_version
+        from challenger_totals import box_side
+        side = {"spread_version": spread_version, "winner": "B", "margin": 2, "maturity": "B"}
+        self.prediction["Challenger Total Calculation"] = json.dumps({"spread": side})
+        self.record("CFB")
+        self.prediction["Challenger Total Calculation"] = json.dumps({"spread": dict(side, margin=10)})
+        self.record("CFB", now="2026-11-01T17:00Z")
+        self.record("CFB", {**self.prediction, "Status": "Final", "Away Score": 74, "Home Score": 75},
+                    now="2026-11-02T01:00Z")
+        stored, = load_total_records(self.connection, "CFB")
+        self.assertEqual(box_side(stored)["challenger_model_margin"], 2)
+        self.assertFalse(box_side(dict(stored, calculation="{}")))
+        records = [dict(r) for r in self.connection.execute("SELECT * FROM market_forward_snapshots")]
+        self.assertEqual({r["track_version"] for r in records}, {VERSION, spread_version})
+        results = market_report(records)
+        self.assertEqual(sorted((r["Market"], r["Result"]) for r in results),
+                         [("Spread", "Cover"), ("Total", "Cover")])
+        contexts = {("Challenger Total" if r["track_version"] == VERSION else "Challenger"):
+                    decode_context(r["market_context"]) for r in records}
+        html = render_comparison_table(self.prediction, "CFB", contexts)
+        self.assertIn("by 2<br>(B)", html)
+        self.assertIn("148", html)
+
     def setUp(self):
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row

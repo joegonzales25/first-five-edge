@@ -44,7 +44,7 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
                and stored.get("snapshot_status") == "Pregame")
     context = valid_context(row.get("Market Context"), kickoff, now) if is_open else {}
     tracks = [("Baseline", model_version, number(stored.get("model_margin")), number(stored.get("projected_total")))]
-    if sport in {"NFL", "CBB", "NBA", "WNBA"} and stored.get("challenger_status") == "Tracked":
+    if sport in {"NFL", "CBB", "NBA", "WNBA", "CFB"} and stored.get("challenger_status") == "Tracked":
         # Spread challenger versions stay side-only; totals use a separate version.
         tracks.append(("Challenger", stored.get("challenger_model_version") or "unknown", number(stored.get("challenger_model_margin")), None))
     total_version = stored.get("challenger_total_version")
@@ -76,6 +76,9 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
                 paired["maturity"] = stored_maturity(stored.get("challenger_calculation"))
             if sport == "NFL" and track == "Challenger" and margin is not None:
                 paired["calculation"] = stored.get("challenger_features")
+            if sport == "CFB" and track == "Challenger" and margin is not None:
+                paired.update(calculation=stored["challenger_calculation"], game_scope=row.get("Game Scope"),
+                              prediction_as_of=stored["challenger_created_at"])
             if sport == "NFL":
                 paired["game_scope"] = stored.get("game_scope") or row.get("Game Scope")
             if track == "Challenger" and track_version == total_version:
@@ -231,7 +234,7 @@ def market_report(records):
                 extra["Game Scope"] = saved.get("game_scope") or context.get("game_scope") or "Unknown"
             if saved.get("sport") == "NFL":
                 extra["Game Scope"] = context.get("game_scope") or saved.get("game_scope") or "Unknown"
-            if saved.get("sport") in {"NBA", "CBB", "WNBA", "NFL"} and saved.get("track") == "Challenger":
+            if saved.get("sport") in {"NBA", "CBB", "WNBA", "NFL", "CFB"} and saved.get("track") == "Challenger":
                 from basketball_boxes import stored_maturity
                 extra["Challenger Maturity"] = stored_maturity(context) or stored_maturity(context.get("calculation"))
             report.append({"Sport": saved.get("sport"), "Slate": saved.get("slate_date"),
