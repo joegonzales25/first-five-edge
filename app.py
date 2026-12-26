@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from mlb_agent import get_today_games, team_abbreviation
 from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
 from challenger_totals import totals_evaluation
+from model_info import MODEL_NAMES, model_info_markdown
 from nfl_agent import (
     build_current_slate,
     build_historical_lab,
@@ -6563,50 +6564,17 @@ def render_nfl_historical():
         render_nfl_card(row, historical=True)
 
 
+def render_model_info_sidebar(sport):
+    st.sidebar.title(f"{sport} Controls")
+    st.sidebar.caption(f"Market release: {MARKET_RELEASES[sport]}")
+    name = MODEL_NAMES.get(sport, "Baseline")
+    st.sidebar.caption(f"{name}: {MODEL_BASELINES[sport]}")
+    with st.sidebar.expander(f"{sport} Model Info"):
+        st.markdown(model_info_markdown(sport, MODEL_BASELINES[sport]))
+
+
 def render_nfl_model_info_sidebar():
-    st.sidebar.title("NFL Controls")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['NFL']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['NFL']}")
-    st.sidebar.caption("Challenger: 0.1.0-test (monitored test)")
-    try:
-        tracking_summary = load_nfl_performance_summary(
-            model_version=MODEL_BASELINES["NFL"],
-            market_version=MARKET_RELEASES["NFL"],
-        )
-    except Exception:
-        tracking_summary = {
-            "snapshots": 0,
-            "completed": 0,
-            "storage_backend": "Unavailable",
-            "db_path": "N/A",
-        }
-
-    storage_backend = tracking_summary.get("storage_backend", "Unavailable")
-    storage_path = tracking_summary.get("db_path", "N/A")
-    with st.sidebar.expander("NFL Model Info"):
-        st.markdown(f"""
-**Model Scope**: Full-game side and scoring environment
-
-**NFL Tracking**: separate schedule, feature, and prediction tables
-
-**Snapshots**: {tracking_summary["snapshots"]}
-
-**Completed**: {tracking_summary["completed"]}
-
-**Schedule Writes**: daily schedule synchronization
-
-**Prediction Writes**: manual until regular-season activation
-
-**Lock**: scheduled kickoff
-
-**Storage Backend**: {escape(storage_backend)}
-
-**Storage**: `{escape(storage_path)}`
-
-**Current Status**: Current slate views are All, Signals, Side, Scoring, and Perf, with shared A+, A, B, C, Lean, and Watch tier filters.
-
-**Historical Lab**: fixed 2025 regular-season model test
-""")
+    render_model_info_sidebar("NFL")
 
 
 def render_nfl_page():
@@ -7942,36 +7910,7 @@ def render_nba_historical():
 
 
 def render_nba_model_info_sidebar():
-    st.sidebar.title("NBA Controls")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['NBA']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['NBA']}")
-    tracking_summary = load_nba_performance_summary(
-        model_version=MODEL_BASELINES["NBA"],
-        market_version=MARKET_RELEASES["NBA"],
-    )
-    storage_backend = tracking_summary.get("storage_backend", "Unavailable")
-    storage_path = tracking_summary.get("db_path", "N/A")
-
-    with st.sidebar.expander("NBA Model Info"):
-        st.markdown(f"""
-**Model Scope**: Full-game side and scoring environment
-
-**First Half**: placeholder until a reliable halftime-result feed is added
-
-**NBA Tracking**: separate NBA-only history table
-
-**Snapshots**: {tracking_summary["snapshots"]}
-
-**Completed**: {tracking_summary["completed"]}
-
-**Tracking Writes**: scheduled snapshot workflow
-
-**Storage Backend**: {escape(storage_backend)}
-
-**Storage**: `{escape(storage_path)}`
-
-**Current Status**: Current slate views are All, Top, Side, Scoring, 1H, and Perf.
-""")
+    render_model_info_sidebar("NBA")
 
 
 def render_nba_page():
@@ -8324,38 +8263,7 @@ def render_cbb_historical():
 
 
 def render_cbb_model_info_sidebar():
-    st.sidebar.title("CBB Controls")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['CBB']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['CBB']}")
-    tracking_summary = load_cbb_performance_summary(
-        model_version=MODEL_BASELINES["CBB"],
-        market_version=MARKET_RELEASES["CBB"],
-    )
-    storage_backend = tracking_summary.get("storage_backend", "Unavailable")
-    storage_path = tracking_summary.get("db_path", "N/A")
-
-    with st.sidebar.expander("CBB Model Info"):
-        st.markdown(f"""
-**Model Scope**: Men's college basketball full-game side and scoring environment
-
-**First Half**: included in v0 planning; official grading waits for reliable halftime scores
-
-**Data Gate**: official picks require enough prior team history and schedule context
-
-**CBB Tracking**: separate CBB-only history table
-
-**Snapshots**: {tracking_summary["snapshots"]}
-
-**Completed**: {tracking_summary["completed"]}
-
-**Tracking Writes**: manual snapshot workflow until season schedule is enabled
-
-**Storage Backend**: {escape(storage_backend)}
-
-**Storage**: `{escape(storage_path)}`
-
-**Current Status**: Current slate views are All, Top, Side, Scoring, 1H, and Perf.
-""")
+    render_model_info_sidebar("CBB")
 
 
 def render_cbb_page():
@@ -9069,44 +8977,7 @@ def render_cfb_current():
 
 
 def render_cfb_model_info_sidebar():
-    st.sidebar.title("CFB Controls")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['CFB']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['CFB']}")
-    try:
-        summary = load_cfb_performance_summary(
-            model_version=MODEL_BASELINES["CFB"],
-            market_version=MARKET_RELEASES["CFB"],
-        )
-    except Exception:
-        summary = {
-            "snapshots": 0,
-            "completed": 0,
-            "storage_backend": "Unavailable",
-        }
-    with st.sidebar.expander("CFB Model Info"):
-        st.markdown(
-            f"""
-**Official Scope**: Full Game team edge
-
-**Discovery**: Scoring Environment Lean/Watch; First Half Watch-only
-
-**Availability**: Unverified; recorded as a data-quality warning, not a full-game tier cap
-
-**Safeguards**: FBS-FCS, insufficient preseason history, and fewer than three current-season games remain Watch-capped
-
-**Preseason Bootstrap**: Prior-season ESPN results, regressed and decayed through six current-season games
-
-**Snapshots**: {summary["snapshots"]}
-
-**Graded**: {summary["completed"]}
-
-**Tracking Writes**: Manual GitHub workflow; production schedule disabled
-
-**Storage Backend**: {escape(summary["storage_backend"])}
-
-**Current Status**: Experimental v0
-"""
-        )
+    render_model_info_sidebar("CFB")
 
 
 def render_cfb_page():
@@ -9432,42 +9303,7 @@ def render_mls_performance_section():
 
 
 def render_mls_model_info_sidebar():
-    st.sidebar.title("MLS Controls")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['MLS']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['MLS']}")
-    tracking_summary = load_mls_performance_summary(
-        model_version=MODEL_BASELINES["MLS"],
-        market_version=MARKET_RELEASES["MLS"],
-    )
-    storage_backend = tracking_summary.get("storage_backend", "Unavailable")
-    storage_path = tracking_summary.get("db_path", "N/A")
-
-    with st.sidebar.expander("MLS Model Info"):
-        st.markdown(f"""
-**Model Scope**: MLS regular season only
-
-**Primary Market**: Double Chance
-
-**Secondary Markets**: Full Match Result and Goals Environment
-
-**Discovery**: BTTS
-
-**First Half**: placeholder until a reliable halftime-result feed is added
-
-**MLS Tracking**: separate MLS-only history table
-
-**Snapshots**: {tracking_summary["snapshots"]}
-
-**Completed**: {tracking_summary["completed"]}
-
-**Tracking Writes**: manual snapshot workflow until a cadence is approved
-
-**Storage Backend**: {escape(storage_backend)}
-
-**Storage**: `{escape(storage_path)}`
-
-**Current Status**: Current slate views are All, Top, DC, Match, Goals, BTTS, 1H, and Perf.
-""")
+    render_model_info_sidebar("MLS")
 
 
 def render_mls_page():
@@ -9865,38 +9701,7 @@ def render_nhl_historical():
 
 
 def render_nhl_model_info_sidebar():
-    st.sidebar.title("NHL Controls")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['NHL']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['NHL']}")
-    tracking_summary = load_nhl_performance_summary(
-        model_version=MODEL_BASELINES["NHL"],
-        market_version=MARKET_RELEASES["NHL"],
-    )
-    storage_backend = tracking_summary.get("storage_backend", "Unavailable")
-    storage_path = tracking_summary.get("db_path", "N/A")
-
-    with st.sidebar.expander("NHL Model Info"):
-        st.markdown(f"""
-**Model Scope**: Full-game moneyline only
-
-**First Period**: placeholder until a reliable period-result feed is added
-
-**Goal Environment**: discovery context, not official performance
-
-**NHL Tracking**: separate NHL-only history table
-
-**Snapshots**: {tracking_summary["snapshots"]}
-
-**Completed**: {tracking_summary["completed"]}
-
-**Tracking Writes**: scheduled snapshot workflow
-
-**Storage Backend**: {escape(storage_backend)}
-
-**Storage**: `{escape(storage_path)}`
-
-**Current Status**: Current slate views are All, Top, ML, 1P, and Perf.
-""")
+    render_model_info_sidebar("NHL")
 
 
 def render_nhl_page():
@@ -9913,47 +9718,7 @@ def render_nhl_page():
 
 
 def render_wnba_model_info_sidebar():
-    st.sidebar.title("WNBA Controls")
-    st.sidebar.caption(f"Product release: {APP_VERSION}")
-    st.sidebar.caption(f"Market release: {MARKET_RELEASES['WNBA']}")
-    st.sidebar.caption(f"Model baseline: {MODEL_BASELINES['WNBA']}")
-    st.sidebar.divider()
-    st.sidebar.subheader("Data Sources")
-    st.sidebar.markdown("""
-**Current Slate**
-ESPN scoreboard feed
-
-**Performance Tracking**
-WNBA-only history table
-
-**Model Scope**
-Matchup intelligence only. No odds, staking, or betting recommendations.
-""")
-
-    with st.sidebar.expander("WNBA Model Info"):
-        tracking_summary = load_wnba_performance_summary(
-            model_version=MODEL_BASELINES["WNBA"],
-            market_version=MARKET_RELEASES["WNBA"],
-        )
-        storage_backend = tracking_summary.get("storage_backend", "Unavailable")
-        storage_path = tracking_summary.get("db_path", "N/A")
-        st.markdown(f"""
-**WNBA Tracking**: separate WNBA-only history
-
-**Snapshots**: {tracking_summary["snapshots"]}
-
-**Completed**: {tracking_summary["completed"]}
-
-**Tracking Writes**: scheduled snapshot workflow
-
-**Storage Backend**: {escape(storage_backend)}
-
-**Storage**: `{escape(storage_path)}`
-
-**Current Status**: Current slate views are All, Top, Side, Scoring, Early, and Perf.
-
-**Top / Early**: placeholders until enough WNBA-only tracked results exist to define those cuts.
-""")
+    render_model_info_sidebar("WNBA")
 
 
 def render_wnba_page():
@@ -10081,11 +9846,9 @@ if active_sport != "MLB":
 
 st.title("MLB Edge Detector")
 
-st.sidebar.title("Controls")
-st.sidebar.caption(f"Model version: {PERFORMANCE_TRACKING_VERSION}")
+render_model_info_sidebar("MLB")
 timezone_label = "local" if timezone_detected else "Eastern fallback"
 st.sidebar.caption(f"Times shown in {display_timezone} ({timezone_label})")
-st.sidebar.caption("Model 2.3 promoted; 2.2.7 retained as rollback reference.")
 st.sidebar.divider()
 st.sidebar.subheader("Data Sources")
 
