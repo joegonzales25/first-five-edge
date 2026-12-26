@@ -823,7 +823,7 @@ st.markdown("""
     display: grid;
     grid-template-columns: repeat(var(--filter-count), minmax(0, 1fr));
     gap: 12px;
-    margin: 12px 0 24px;
+    margin: 12px 0 0;
 }
 .wnba-filter-card {
     display: flex;
@@ -844,7 +844,7 @@ st.markdown("""
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 12px;
-    margin: 12px 0 8px 0;
+    margin: 12px 0 0;
 }
 .mlb-filter-card {
     display: flex;
@@ -896,7 +896,8 @@ st.markdown("""
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
-    margin: 8px 0 18px;
+    /* Offset half the Streamlit gap between the two filter blocks. */
+    margin: -8px 0 18px;
 }
 .secondary-filter-card {
     display: flex;
