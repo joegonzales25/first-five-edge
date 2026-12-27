@@ -6,6 +6,7 @@ import json
 import math
 
 import pandas as pd
+from team_records import football_record
 import requests
 
 from nfl_agent import parse_schedule_kickoff
@@ -135,6 +136,7 @@ def build_analysis(games, stats, season, away, home, cutoff, target=None):
         recent = sorted(rows, key=lambda r: r["kickoff"], reverse=True)[:5]
         teams[team] = {**summarize(rows), "last_five": recent, "last_five_summary": summarize(recent)}
         teams[team]["discipline"] = discipline(rows, recent)
+        teams[team]["record"] = football_record(rows)
         if playoff:
             teams[team]["playoff"] = playoff_context(
                 rows, records, field, home if team == away else away,

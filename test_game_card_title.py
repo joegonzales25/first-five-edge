@@ -1,8 +1,11 @@
 import ast
+import json
 from pathlib import Path
 import unittest
 
 import pandas as pd
+from basketball_cards import basketball_cards, encode_card_context
+from team_records import card_title_html, football_record, overall_record
 
 
 class GameCardTitleTests(unittest.TestCase):
@@ -25,6 +28,26 @@ class GameCardTitleTests(unittest.TestCase):
     def test_either_team_can_be_ranked(self):
         self.assertEqual(self.format_title(self.row(**{"Home Rank": 7})), "Away @ #7 Home")
         self.assertEqual(self.format_title(self.row(**{"Away Rank": 1})), "#1 Away @ Home")
+
+    def test_football_title_preserves_rank_and_ties(self):
+        record = football_record([{"result": result} for result in "WWLT"])
+        teams = {"Away": {"record": record}, "Home": {"record": football_record([])}}
+        row = self.row(Sport="CFB", **{"Away Rank": 2, "Pregame Analysis": json.dumps({"teams": teams})})
+        self.assertEqual(card_title_html(self.format_title(row), row), "#2 Away&nbsp;<small>(2-1-1)</small> @ Home")
+        self.assertEqual(football_record([{"result": "W"}]), "1-0")
+
+    def test_saved_basketball_records(self):
+        record = overall_record({"records": [{"type": "home", "summary": "3-0"},
+                                              {"type": "total", "summary": "5-2"}]})
+        context = encode_card_context({"Away Record": record, "Home Record": "4-3"})
+        saved = {"game_id": "1", "away_team": "A", "home_team": "B", "card_context": context}
+        for sport in ("CBB", "NBA", "WNBA"):
+            row = basketball_cards(sport, [saved], []).iloc[0]
+            self.assertEqual(card_title_html("A @ B", row), "A&nbsp;<small>(5-2)</small> @ B&nbsp;<small>(4-3)</small>")
+
+    def test_missing_or_invalid_records_keep_escaped_title(self):
+        row = {"Pregame Analysis": "bad json", "Away Record": pd.NA, "Home Record": "<bad>"}
+        self.assertEqual(card_title_html("A&M @ B", row), "A&amp;M @ B")
 
     def test_unranked_and_invalid_values_are_not_displayed(self):
         for rank in (None, float("nan"), pd.NA, "", "unranked", 0, 26, 99, 1.5, float("inf")):

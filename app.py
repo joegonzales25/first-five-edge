@@ -301,6 +301,12 @@ st.markdown("""
     margin-bottom: 4px;
     color: #ffffff;
 }
+.game-title small {
+    font-size: 0.55em;
+    font-weight: 500;
+    color: #cbd5e1;
+    white-space: nowrap;
+}
 .muted {
     color: #cbd5e1;
     font-size: 15px;
@@ -4617,6 +4623,7 @@ def render_card_signal_badges(row, sport):
 
 def render_nfl_card(row, historical=False):
     import nfl_scope
+    from team_records import card_title_html
     label = nfl_scope.scope(row)
     round_line = f'<div class="muted">{label}</div>' if label in nfl_scope.ROUNDS.values() else ""
     card_anchor = f"nfl-{game_anchor(row['Game'])}"
@@ -4625,7 +4632,7 @@ def render_nfl_card(row, historical=False):
         {render_card_signal_badges(row, 'NFL')}
         {round_line}
 
-        <div class="game-title">{escape(str(row["Game"]))}</div>
+        <div class="game-title">{card_title_html(str(row["Game"]), row)}</div>
         <div class="muted">{escape(format_game_status_line(row))}</div>
 
         {render_game_card_comparison(row, 'NFL')}
@@ -5106,6 +5113,7 @@ def render_projection_analysis(row, sport):
 
 
 def render_wnba_card(row, historical=False):
+    from team_records import card_title_html
     sport = row.get("Sport")
     title = game_card_title(row)
     if sport in ["NBA", "CFB"]:
@@ -5186,7 +5194,7 @@ def render_wnba_card(row, historical=False):
     <div class="game-card">
         {render_card_signal_badges(row, sport)}
 
-        <div class="game-title">{escape(title)}</div>
+        <div class="game-title">{card_title_html(title, row)}</div>
         <div class="muted">{lock_marker}{escape(str(game_time_display))} - {escape(str(row["Status"]))}</div>
         {cfb_availability_notice(row)}
 

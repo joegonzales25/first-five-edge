@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 import pandas as pd
+from team_records import overall_record
 import requests
 
 
@@ -94,6 +95,8 @@ def normalize_wnba_events(events: list[dict]) -> pd.DataFrame:
                 "season_type": season_type,
                 "game_date": event.get("date"),
                 "away_team": team_label(away),
+                "away_record": overall_record(away) if status_type.get("state") == "pre" else None,
+                "home_record": overall_record(home) if status_type.get("state") == "pre" else None,
                 "home_team": team_label(home),
                 "away_score": parse_score(away),
                 "home_score": parse_score(home),

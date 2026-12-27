@@ -6,7 +6,7 @@ import pandas as pd
 
 def encode_card_context(row):
     context = {}
-    for key in ("Away Abbreviation", "Home Abbreviation", "Away Last 5 Results", "Home Last 5 Results",
+    for key in ("Away Record", "Home Record", "Away Abbreviation", "Home Abbreviation", "Away Last 5 Results", "Home Last 5 Results",
                 "Key Factors List", "Sort Date", "Away Conference", "Home Conference", "Away Rank", "Home Rank"):
         value = row.get(key)
         if isinstance(value, list) or pd.notna(value):
@@ -32,6 +32,8 @@ def basketball_cards(sport, history, markets):
             "Side Result": saved.get("side_result") or "Pending",
             "Scoring Result": saved.get("scoring_result") or "Pending",
             "Away Abbreviation": context.get("Away Abbreviation"),
+            "Away Record": context.get("Away Record"),
+            "Home Record": context.get("Home Record"),
             "Home Abbreviation": context.get("Home Abbreviation"),
             "Away Last 5 Results": context.get("Away Last 5 Results") or [],
             "Home Last 5 Results": context.get("Home Last 5 Results") or [],

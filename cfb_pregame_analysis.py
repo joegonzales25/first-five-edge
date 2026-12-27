@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 
 import pandas as pd
+from team_records import football_record
 import requests
 from football_discipline import discipline, game_penalties
 
@@ -172,6 +173,7 @@ def build_analysis(games, stats, season, away, home, cutoff, target=None):
         recent = sorted(rows, key=lambda r: r["kickoff"], reverse=True)[:5]
         teams[team] = {**summarize(rows), "discipline": discipline(rows, recent), "last_five": [
             {k: v for k, v in r.items() if k not in ("own", "against", "rank")} for r in recent]}
+        teams[team]["record"] = football_record(rows)
         if scope in ("Bowl", "Conference Championship") or str(scope).startswith("CFP"):
             context = matchup(rows, records, participants, target)
             context["Site"] = "Neutral" if target.get("Neutral Site") else "Away" if team == away else "Home"

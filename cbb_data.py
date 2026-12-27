@@ -6,6 +6,7 @@ import time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from team_records import overall_record
 import requests
 
 
@@ -179,6 +180,8 @@ def normalize_cbb_events(events: list[dict]) -> pd.DataFrame:
                 "season_type": season_type,
                 "game_date": event.get("date"),
                 "away_team": team_label(away),
+                "away_record": overall_record(away) if status_type.get("state") == "pre" else None,
+                "home_record": overall_record(home) if status_type.get("state") == "pre" else None,
                 "home_team": team_label(home),
                 "away_abbreviation": (away.get("team") or {}).get("abbreviation"),
                 "home_abbreviation": (home.get("team") or {}).get("abbreviation"),
