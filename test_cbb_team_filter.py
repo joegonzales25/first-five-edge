@@ -61,14 +61,10 @@ metadata = pd.DataFrame([
     {"game_id": "live", "away_conference": "Big Ten", "home_conference": "Big Ten", "away_rank": 5, "home_rank": None},
     {"game_id": "soon", "away_conference": "SEC", "home_conference": "Big Ten", "away_rank": None, "home_rank": 25},
 ])
-load_cbb_filter_metadata = lambda _: (metadata, ["ACC", "Big Ten", "SEC"])
-def attach_cbb_game_history(slate, metadata, loader):
-    st.session_state["history_game_ids"] = slate["Game ID"].tolist()
-    return slate
-load_cbb_team_schedule = lambda *args: []
+slate = enrich_cfb_filter_metadata(slate, metadata)
 '''
         if unavailable:
-            source += "def load_cbb_filter_metadata(_):\n    raise ValueError('offline')\n"
+            source += "slate['Away Conference'] = None\n"
         source += "render_cbb_current()\n"
         return AppTest.from_string(source).run()
 
@@ -79,10 +75,8 @@ load_cbb_team_schedule = lambda *args: []
         self.assertEqual([x.value for x in app.markdown], ["Card: Soon", "Card: Later", "Card: Live", "Card: Final"])
         app.selectbox[0].select("Any Top 25 Team").run()
         self.assertEqual([x.value for x in app.markdown], ["Card: Soon", "Card: Live"])
-        self.assertEqual(app.session_state["history_game_ids"], ["soon", "live"])
         app.selectbox[0].select("ACC").run()
         self.assertEqual([x.value for x in app.markdown], ["Card: Later", "Card: Final"])
-        self.assertEqual(app.session_state["history_game_ids"], ["later", "final"])
         self.assertTrue(any("Snapshot as of:" in x.value for x in app.caption))
 
     def test_metadata_outage_keeps_all_games_available(self):

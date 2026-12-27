@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 from challenger_totals import record_total_predictions
+from basketball_cards import encode_card_context
 from market_forward import init_market_db, persist_market_row
 
 from history_backend_config import resolve_history_backend
@@ -154,6 +155,7 @@ def init_db(connection):
             "ALTER TABLE wnba_model_history ADD COLUMN snapshot_status TEXT"
         )
     discovery_columns = {
+        "card_context": "TEXT",
         "side_tracking_segment": "TEXT",
         "side_discovery_pick": "TEXT",
         "side_discovery_label": "TEXT",
@@ -168,6 +170,8 @@ def init_db(connection):
             connection.execute(
                 f"ALTER TABLE wnba_model_history ADD COLUMN {column} {column_type}"
             )
+    connection.execute("""CREATE INDEX IF NOT EXISTS wnba_slate_release
+        ON wnba_model_history(slate_date, model_version, market_version)""")
     connection.commit()
 
 
@@ -258,6 +262,7 @@ def is_settleable_result(row):
 
 def prediction_values(row, slate_date, market_version, model_version, now):
     return {
+        "card_context": encode_card_context(row),
         "game_id": str(row.get("Game ID") or row.get("game_id") or ""),
         "season": safe_int(row.get("Season")),
         "slate_date": str(slate_date),
@@ -720,11 +725,15 @@ def reconcile_wnba_history(
     return counts, details
 
 
-def load_wnba_history(model_version=None, market_version=None, db_path=DB_PATH):
+def load_wnba_history(model_version=None, market_version=None, db_path=DB_PATH, slate_date=None):
     with connect(db_path) as connection:
-        init_db(connection)
+        if slate_date is None:
+            init_db(connection)
         where = []
         params = []
+        if slate_date is not None:
+            where.append("slate_date = ?")
+            params.append(str(slate_date))
         if model_version:
             where.append("model_version = ?")
             params.append(model_version)
@@ -733,16 +742,21 @@ def load_wnba_history(model_version=None, market_version=None, db_path=DB_PATH):
             params.append(market_version)
 
         where_clause = f"WHERE {' AND '.join(where)}" if where else ""
-        rows = fetch_rows(
-            connection,
-            f"""
-            SELECT *
-            FROM wnba_model_history
-            {where_clause}
-            ORDER BY slate_date DESC, game_time DESC, game
-            """,
-            params,
-        )
+        try:
+            rows = fetch_rows(
+                connection,
+                f"""
+                SELECT *
+                FROM wnba_model_history
+                {where_clause}
+                ORDER BY slate_date DESC, game_time DESC, game
+                """,
+                params,
+            )
+        except Exception as exc:
+            if slate_date is not None and "no such table" in str(exc).lower():
+                return []
+            raise
 
     return rows
 

@@ -50,7 +50,8 @@ class CbbPerformanceReportingTests(unittest.TestCase):
     def app(self):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
-        names = {"render_cbb_performance_section", "render_cbb_model_performance", "render_market_performance"}
+        names = {"render_cbb_performance_section", "render_cbb_model_performance",
+                 "render_market_performance", "separate_experimental"}
         today = datetime.now(ZoneInfo("America/New_York")).date()
         rows = [prediction(), prediction(game_id="old", slate_date="2000-01-01"),
                 prediction(game_id="future", slate_date=(today + timedelta(days=1)).isoformat())]

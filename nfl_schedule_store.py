@@ -134,6 +134,9 @@ def init_nfl_schedule_db(connection):
         )
         """
     )
+    connection.execute("CREATE INDEX IF NOT EXISTS nfl_schedule_date ON nfl_schedule(slate_date)")
+    connection.execute("""CREATE INDEX IF NOT EXISTS nfl_game_feature_time
+        ON nfl_pregame_features(game_id, as_of DESC, id DESC)""")
     connection.commit()
 
 
@@ -234,7 +237,6 @@ def load_nfl_schedule_inventory(
     db_path=DB_PATH,
 ):
     with connect(db_path) as connection:
-        init_nfl_schedule_db(connection)
         where = []
         params = []
         for column, value in [
@@ -345,11 +347,16 @@ def record_nfl_pregame_features(
 
 
 def load_latest_nfl_features(game_ids=None, db_path=DB_PATH):
+    params = [] if game_ids is None else [str(game_id) for game_id in game_ids]
+    if game_ids is not None and not params:
+        return []
+    scope = "AND features.game_id IN (" + ",".join("?" for _ in params) + ")" if params else ""
     with connect(db_path) as connection:
-        init_nfl_schedule_db(connection)
+        if game_ids is None:
+            init_nfl_schedule_db(connection)
         rows = fetch_rows(
             connection,
-            """
+            f"""
             SELECT features.*
             FROM nfl_pregame_features AS features
             WHERE features.id = (
@@ -359,13 +366,12 @@ def load_latest_nfl_features(game_ids=None, db_path=DB_PATH):
                 ORDER BY latest.as_of DESC, latest.id DESC
                 LIMIT 1
             )
+            {scope}
             ORDER BY features.game_id
             """,
+            params,
         )
-    if game_ids is None:
-        return rows
-    wanted = {str(game_id) for game_id in game_ids}
-    return [row for row in rows if str(row.get("game_id")) in wanted]
+    return rows
 
 
 def feature_rows_to_frame(rows):

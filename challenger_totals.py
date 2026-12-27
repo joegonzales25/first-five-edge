@@ -166,8 +166,13 @@ def init_total_db(connection):
         WHERE status!='Final'""")
 
 
-def load_total_records(connection, sport, model_version=None, market_version=None, slate_date=None):
+def load_total_records(connection, sport, model_version=None, market_version=None, slate_date=None, game_ids=None):
     conditions, params = ["sport=?"], [sport]
+    if game_ids is not None:
+        if not game_ids:
+            return []
+        conditions.append("game_id IN (" + ",".join("?" for _ in game_ids) + ")")
+        params.extend(game_ids)
     if slate_date is not None:
         conditions.append("slate_date=?")
         params.append(str(slate_date))

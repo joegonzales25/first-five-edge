@@ -29,7 +29,6 @@ from nfl_weather import decode_weather
 from wnba_agent import (
     backtest_no_rest_schedule,
     build_current_season_lab as build_wnba_current_season_lab,
-    build_current_slate as build_wnba_current_slate,
     backtest_schedule as build_wnba_historical_lab,
     historical_summary_tables as wnba_historical_summary_tables,
 )
@@ -46,7 +45,6 @@ from nhl_agent import (
 )
 from cbb_agent import (
     build_current_season_lab as build_cbb_current_season_lab,
-    build_current_slate as build_cbb_current_slate,
     backtest_schedule as build_cbb_historical_lab,
     historical_summary_tables as cbb_historical_summary_tables,
 )
@@ -75,6 +73,7 @@ from cbb_model_history import (
     load_cbb_performance_summary as read_cbb_performance_summary,
 )
 from cbb_performance import cbb_load_stage
+from basketball_cards import basketball_cards
 from cbb_data import load_cbb_team_filter_metadata
 from cbb_game_history import attach_cbb_game_history, fetch_cbb_team_schedule
 from cfb_model_history import (
@@ -3023,19 +3022,9 @@ def safe_load_cbb_slate_history_rows(model_version, market_version, slate_date):
 
 def safe_load_cfb_slate_history_rows(model_version, market_version, slate_date):
     try:
-        rows = load_cfb_history(
-            model_version=model_version,
-            market_version=market_version,
-        )
+        return load_cfb_history(model_version, market_version, slate_date=slate_date)
     except Exception:
         return []
-
-    target_date = str(slate_date)
-    return [
-        row
-        for row in rows
-        if str(row.get("slate_date", "")) == target_date
-    ]
 
 
 def safe_load_mls_slate_history_rows(model_version, market_version, slate_date):
@@ -6499,7 +6488,6 @@ def render_nfl_current(selected_filter_override=None):
         render_nfl_performance()
         return
 
-    schedule_rows = safe_load_nfl_schedule()
     schedule_mode = st.segmented_control(
         "Schedule View",
         ["Date", "Week"],
@@ -6510,6 +6498,7 @@ def render_nfl_current(selected_filter_override=None):
     selected_season = None
     selected_week = None
     selected_schedule_rows = []
+    schedule_rows = safe_load_nfl_schedule() if schedule_mode == "Week" else []
     if schedule_mode == "Week" and schedule_rows:
         seasons = sorted(
             {
@@ -6555,40 +6544,21 @@ def render_nfl_current(selected_filter_override=None):
             format="MM/DD/YYYY",
             key="nfl_slate_date",
         )
-        selected_schedule_rows = [
-            row
-            for row in schedule_rows
-            if str(row.get("slate_date")) == str(selected_date)
-        ]
+        selected_schedule_rows = safe_load_nfl_schedule(slate_date=str(selected_date))
 
     render_nfl_filter_pills(selected_filter)
     selected_tiers = render_secondary_filter_pills("NFL")
 
-    stored_rows = safe_load_nfl_history(
+    selected_game_ids = {str(row["game_id"]) for row in selected_schedule_rows}
+    history_rows = safe_load_nfl_history(
         model_version=MODEL_BASELINES["NFL"],
         market_version=MARKET_RELEASES["NFL"],
+        game_ids=sorted(selected_game_ids) or None,
+        season=selected_season if not selected_game_ids else None,
+        week=selected_week if not selected_game_ids else None,
     )
-    selected_game_ids = {
-        str(row.get("game_id")) for row in selected_schedule_rows
-    }
-    if selected_game_ids:
-        history_rows = [
-            row
-            for row in stored_rows
-            if str(row.get("game_id")) in selected_game_ids
-        ]
-    elif schedule_mode == "Week" and selected_week is not None:
-        history_rows = [
-            row
-            for row in stored_rows
-            if row.get("season") == selected_season
-            and row.get("week") == selected_week
-        ]
-    else:
-        history_rows, _ = current_nfl_history_week(
-            stored_rows,
-            target_date=selected_date,
-        )
+    if not selected_game_ids and selected_date is not None:
+        history_rows, _ = current_nfl_history_week(history_rows, target_date=selected_date)
     feature_game_ids = selected_game_ids or {
         str(row.get("game_id")) for row in history_rows
     }
@@ -6598,6 +6568,7 @@ def render_nfl_current(selected_filter_override=None):
         history_rows,
         feature_rows,
     )
+    attach_slate_markets(slate, "NFL")
     if slate.empty:
         st.caption("0 of 0")
         st.caption(format_nfl_schedule_caption(selected_schedule_rows))
@@ -6780,28 +6751,19 @@ def render_wnba_current():
         key="wnba_slate_date",
     )
     slate = pd.DataFrame()
-    meta = {}
-    slate_error = None
     try:
-        slate, meta = load_wnba_current(selected_date)
-    except Exception as exc:
-        slate_error = exc
-
-    wnba_history_rows = safe_load_wnba_slate_history_rows(
-        MODEL_BASELINES["WNBA"],
-        MARKET_RELEASES["WNBA"],
-        selected_date,
-    )
+        slate, wnba_history_rows = load_wnba_current(selected_date)
+    except Exception:
+        st.error("Stored WNBA slate temporarily unavailable.")
+        return
 
     render_wnba_view_pills(selected_view)
     selected_tiers = render_secondary_filter_pills("WNBA")
 
-    if slate_error is not None:
-        st.error(f"Could not load WNBA current slate: {slate_error}")
-        return
-
     if slate.empty:
-        st.info("No WNBA games found for the selected slate date.")
+        st.caption("0 of 0")
+        st.caption(format_snapshot_caption(wnba_history_rows))
+        st.info("No WNBA snapshot stored for the selected date.")
         return
 
     base_filtered = filter_wnba_games(slate, selected_view)
@@ -8114,21 +8076,10 @@ def render_cbb_current():
     slate = pd.DataFrame()
     slate_error = None
     try:
-        with cbb_load_stage("current_slate"):
-            slate, _ = load_cbb_current(selected_date)
+        with cbb_load_stage("stored_slate"):
+            slate, cbb_history_rows = load_cbb_current(selected_date)
     except Exception as exc:
         slate_error = exc
-
-    with cbb_load_stage("stored_slate"):
-        cbb_history_rows = safe_load_cbb_slate_history_rows(
-            MODEL_BASELINES["CBB"],
-            MARKET_RELEASES["CBB"],
-            selected_date,
-        )
-    if not slate.empty:
-        by_game = {str(item.get("game_id")): item for item in cbb_history_rows}
-        slate = slate.copy()
-        slate["Stored Challenger"] = [by_game.get(str(game_id), {}) for game_id in slate["Game ID"]]
 
     render_cbb_view_pills(selected_view)
     selected_tiers = render_secondary_filter_pills("CBB")
@@ -8138,15 +8089,10 @@ def render_cbb_current():
         return
 
     available_conferences = []
-    metadata = pd.DataFrame()
     for column in ["Away Conference", "Home Conference", "Away Rank", "Home Rank"]:
         if column not in slate:
             slate[column] = None
-    try:
-        with cbb_load_stage("conference_metadata"):
-            metadata, available_conferences = load_cbb_filter_metadata(selected_date)
-            slate = enrich_cfb_filter_metadata(slate, metadata)
-    except Exception:
+    if not slate.empty and slate[["Away Conference", "Home Conference"]].isna().any().any():
         st.caption("Conference and ranking details are temporarily unavailable for some games.")
     conferences = sorted({
         str(value).strip()
@@ -8163,7 +8109,7 @@ def render_cbb_current():
         st.caption("0 of 0")
         st.caption(format_snapshot_caption(cbb_history_rows))
         st.divider()
-        st.info("No CBB games found for the selected slate date.")
+        st.info("No CBB snapshot stored for the selected date.")
         return
 
     base_filtered = filter_wnba_games(slate, selected_view)
@@ -8204,8 +8150,6 @@ def render_cbb_current():
         st.info("No CBB games match the selected view.")
         return
 
-    with cbb_load_stage("last_five_histories"):
-        filtered = attach_cbb_game_history(filtered, metadata, loader=load_cbb_team_schedule)
     with cbb_load_stage("card_rendering"):
         for _, row in filtered.iterrows():
             render_wnba_card(row)
@@ -8418,9 +8362,22 @@ def render_cbb_page():
             render_cbb_historical()
 
 
-@st.cache_data(ttl=120)
-def load_sport_market_history(sport, model_version, market_version):
-    return load_market_snapshots(sport, model_version, market_version)
+@st.cache_data(ttl=120, max_entries=32)
+def load_sport_market_history(sport, model_version, market_version, game_ids=None):
+    return load_market_snapshots(sport, model_version, market_version, game_ids=game_ids)
+
+
+def attach_slate_markets(slate, sport):
+    if slate.empty:
+        return
+    ids = tuple(sorted(set(slate["Game ID"].astype(str))))
+    grouped = {}
+    try:
+        for row in load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport], ids):
+            grouped.setdefault(str(row["game_id"]), []).append(row)
+    except Exception:
+        st.caption("Stored market comparisons temporarily unavailable.")
+    slate["Stored Markets"] = [grouped.get(str(game_id), []) for game_id in slate["Game ID"]]
 
 
 def render_card_model_results(side, scoring, half):
@@ -9103,6 +9060,7 @@ def render_cfb_current():
             selected_date,
         )
         slate = cfb_slate_from_history(history_rows)
+        attach_slate_markets(slate, "CFB")
     except Exception as exc:
         st.error(f"Could not load CFB current slate: {exc}")
         return
@@ -9110,13 +9068,8 @@ def render_cfb_current():
     render_cfb_view_pills(selected_view)
     selected_tiers = render_secondary_filter_pills("CFB")
     available_conferences = []
-    metadata_columns = ["Away Conference", "Home Conference", "Away Rank", "Home Rank"]
-    if not slate.empty and slate[metadata_columns].isna().any().any():
-        try:
-            metadata, available_conferences = load_cfb_filter_metadata(selected_date)
-            slate = enrich_cfb_filter_metadata(slate, metadata)
-        except Exception:
-            st.caption("Conference and ranking details are temporarily unavailable for some games.")
+    if not slate.empty and slate[["Away Conference", "Home Conference"]].isna().any().any():
+        st.caption("Some conference details were not stored for this slate.")
     conferences = sorted({
         str(value).strip()
         for column in ["Away Conference", "Home Conference"]
@@ -9937,13 +9890,15 @@ def render_wnba_page():
         render_wnba_historical()
 
 
-@st.cache_data(ttl=900)
+@st.cache_data(ttl=120, max_entries=32)
 def load_wnba_current(selected_date):
-    return build_wnba_current_slate(
-        today=selected_date,
-        days_ahead=0,
-        slate_date=selected_date,
-    )
+    model, market = MODEL_BASELINES["WNBA"], MARKET_RELEASES["WNBA"]
+    history = load_wnba_history(model, market, slate_date=selected_date)
+    markets = load_market_snapshots("WNBA", model, market, slate_date=selected_date) if history else []
+    cards = basketball_cards("WNBA", history, markets)
+    if not cards.empty:
+        cards = cards.sort_values(["Sort Date", "Game"])
+    return cards, history
 
 
 @st.cache_data(ttl=120, max_entries=32)
@@ -9969,14 +9924,12 @@ def load_nhl_current(selected_date):
     )
 
 
-@st.cache_data(ttl=900)
+@st.cache_data(ttl=120, max_entries=16)
 def load_cbb_current(selected_date):
-    return build_cbb_current_slate(
-        today=selected_date,
-        days_ahead=0,
-        slate_date=selected_date,
-        cache_history=True,
-    )
+    model, market = MODEL_BASELINES["CBB"], MARKET_RELEASES["CBB"]
+    history = load_cbb_history(model, market, slate_date=selected_date)
+    markets = load_market_snapshots("CBB", model, market, slate_date=selected_date) if history else []
+    return basketball_cards("CBB", history, markets), history
 
 
 @st.cache_data(ttl=900)

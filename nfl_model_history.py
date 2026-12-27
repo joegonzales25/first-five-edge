@@ -683,11 +683,18 @@ def load_nfl_history(
     season=None,
     week=None,
     db_path=DB_PATH,
+    game_ids=None,
 ):
     with connect(db_path) as connection:
-        init_db(connection)
+        if game_ids is None:
+            init_db(connection)
         where = []
         params = []
+        if game_ids is not None:
+            if not game_ids:
+                return []
+            where.append("game_id IN (" + ",".join("?" for _ in game_ids) + ")")
+            params.extend(game_ids)
         for column, value in [
             ("model_version", model_version),
             ("market_version", market_version),

@@ -185,6 +185,8 @@ def init_db(connection):
             UNIQUE(game_id, model_version, market_version, captured_at)
         )
     """)
+    connection.execute("""CREATE INDEX IF NOT EXISTS cfb_slate_release
+        ON cfb_model_history(slate_date, model_version, market_version)""")
     connection.commit()
 
 
@@ -759,11 +761,16 @@ def load_cfb_history(
     model_version=None,
     market_version=None,
     db_path=DB_PATH,
+    slate_date=None,
 ):
     with connect(db_path) as connection:
-        init_db(connection)
+        if slate_date is None:
+            init_db(connection)
         where = []
         params = []
+        if slate_date is not None:
+            where.append("slate_date = ?")
+            params.append(str(slate_date))
         if model_version:
             where.append("model_version = ?")
             params.append(model_version)

@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from cbb_agent import scoring_result_for_game, side_result_for_game
+from basketball_cards import encode_card_context
 from history_backend_config import resolve_history_backend
 from market_forward import fetch_completed_scores, init_market_db, persist_market_row, reconcile_market_results
 from challenger_totals import record_total_predictions
@@ -147,6 +148,7 @@ def init_db(connection):
             "ALTER TABLE cbb_model_history ADD COLUMN snapshot_status TEXT"
         )
     for name, kind in {
+        "card_context": "TEXT",
         "challenger_model_version": "TEXT", "challenger_status": "TEXT",
         "challenger_model_margin": "REAL", "challenger_confidence": "TEXT",
         "challenger_predicted_winner": "TEXT", "challenger_side_edge": "TEXT",
@@ -228,6 +230,7 @@ def is_pregame_status(status):
 
 def prediction_values(row, slate_date, market_version, model_version, now):
     return {
+        "card_context": encode_card_context(row),
         "game_id": str(row.get("Game ID") or row.get("game_id") or ""),
         "season": safe_int(row.get("Season")),
         "slate_date": str(slate_date),
@@ -541,7 +544,8 @@ def record_cbb_history(
 
 def load_cbb_history(model_version=None, market_version=None, db_path=DB_PATH, slate_date=None):
     with connect(db_path) as connection:
-        init_db(connection)
+        if slate_date is None:
+            init_db(connection)
         where = []
         params = []
         if model_version:
@@ -555,16 +559,21 @@ def load_cbb_history(model_version=None, market_version=None, db_path=DB_PATH, s
             params.append(str(slate_date))
 
         where_clause = f"WHERE {' AND '.join(where)}" if where else ""
-        rows = fetch_rows(
-            connection,
-            f"""
-            SELECT *
-            FROM cbb_model_history
-            {where_clause}
-            ORDER BY slate_date DESC, game_time DESC, game
-            """,
-            params,
-        )
+        try:
+            rows = fetch_rows(
+                connection,
+                f"""
+                SELECT *
+                FROM cbb_model_history
+                {where_clause}
+                ORDER BY slate_date DESC, game_time DESC, game
+                """,
+                params,
+            )
+        except Exception as exc:
+            if slate_date is not None and "no such table" in str(exc).lower():
+                return []
+            raise
 
     return rows
 

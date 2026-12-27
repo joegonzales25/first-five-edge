@@ -1,4 +1,4 @@
-import json
+from basketball_cards import basketball_cards, encode_card_context
 import os
 import math
 import numbers
@@ -222,11 +222,8 @@ def is_pregame_status(status):
 
 
 def prediction_values(row, slate_date, market_version, model_version, now):
-    context = {key: row.get(key) if isinstance(row.get(key), list) else db_value(row.get(key)) for key in (
-        "Away Abbreviation", "Home Abbreviation", "Away Last 5 Results", "Home Last 5 Results",
-        "Key Factors List", "Sort Date")}
     return {
-        "card_context": json.dumps(context, default=str, allow_nan=False),
+        "card_context": encode_card_context(row),
         "game_id": str(row.get("Game ID") or row.get("game_id") or ""),
         "season": safe_int(row.get("Season")),
         "slate_date": str(slate_date),
@@ -474,30 +471,7 @@ def load_nba_history(model_version=None, market_version=None, db_path=DB_PATH, s
 
 
 def nba_snapshot_cards(history, markets):
-    by_game = {}
-    for market in markets:
-        by_game.setdefault(str(market["game_id"]), []).append(market)
-    cards = []
-    for saved in history:
-        context = json.loads(saved.get("card_context") or "{}")
-        quotes = by_game.get(str(saved["game_id"]), [])
-        kickoff = context.get("Sort Date") or next(
-            (r["scheduled_kickoff"] for r in quotes if r.get("scheduled_kickoff")), None)
-        card = {key.replace("_", " ").title(): value for key, value in saved.items()}
-        card.update({
-            "Sport": "NBA", "Game ID": saved["game_id"], "Away": saved["away_team"], "Home": saved["home_team"],
-            "Sort Date": kickoff, "Stored Markets": quotes, "Early Edge": "First Half Pending",
-            "Winner Result": saved.get("side_result") or "Pending",
-            "Side Result": saved.get("side_result") or "Pending",
-            "Scoring Result": saved.get("scoring_result") or "Pending",
-            "Away Abbreviation": context.get("Away Abbreviation"),
-            "Home Abbreviation": context.get("Home Abbreviation"),
-            "Away Last 5 Results": context.get("Away Last 5 Results") or [],
-            "Home Last 5 Results": context.get("Home Last 5 Results") or [],
-            "Key Factors List": context.get("Key Factors List") or ["Key factors unavailable for this snapshot"],
-        })
-        cards.append(card)
-    return pd.DataFrame(cards)
+    return basketball_cards("NBA", history, markets)
 
 
 def accuracy(rows, field):

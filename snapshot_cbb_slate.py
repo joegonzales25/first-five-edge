@@ -3,7 +3,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from cbb_agent import build_current_slate
-from cbb_model_history import record_cbb_history
+from cbb_model_history import record_cbb_history, load_cbb_history, is_snapshot_eligible
+from cbb_data import load_cbb_team_filter_metadata
+from cbb_game_history import attach_cbb_game_history
 from cfb_market import attach_market_context
 from market_forward import reconcile_sport_markets
 
@@ -46,6 +48,27 @@ def slate_date_for_args(date_value, timezone_name):
     return datetime.now(ZoneInfo(timezone_name)).date()
 
 
+def add_card_details(slate, slate_date, args):
+    # Only newly recorded picks need team schedules. Never refresh locked context.
+    saved = load_cbb_history(args.model_version, args.market_version, slate_date=slate_date)
+    known = {str(row["game_id"]) for row in saved}
+    fresh = slate[slate.apply(is_snapshot_eligible, axis=1) & ~slate["Game ID"].astype(str).isin(known)]
+    if fresh.empty:
+        return slate
+    metadata, _ = load_cbb_team_filter_metadata(slate_date)
+    if metadata.empty:
+        return slate
+    details = attach_cbb_game_history(fresh, metadata)
+    info = metadata.drop_duplicates("game_id").set_index("game_id")
+    result = slate.copy()
+    for side in ("Away", "Home"):
+        result[f"{side} Last 5 Results"] = details[f"{side} Last 5 Results"]
+        for field in ("Conference", "Rank"):
+            key = f"{side} {field}"
+            result[key] = result["Game ID"].astype(str).map(info[key.lower().replace(" ", "_")])
+    return result
+
+
 def main():
     args = parse_args()
     slate_date = slate_date_for_args(args.date, args.timezone)
@@ -56,6 +79,10 @@ def main():
         print(f"No CBB games found for {slate_date}.")
         return 0
 
+    try:
+        slate = add_card_details(slate, slate_date, args)
+    except Exception as exc:
+        print(f"CBB display metadata unavailable: {type(exc).__name__}")
     slate = attach_market_context(slate, sport="CBB")
     counts = record_cbb_history(
         slate,
