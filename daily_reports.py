@@ -19,6 +19,7 @@ from cfb_market import comparison_rows, decode_context, number, forward_rows
 from model_info import MODEL_NAMES
 from basketball_boxes import stored_maturity
 from performance_reporting import market_statistics
+from projection_reporting import projection_detail, performance_summary, matched_projections
 
 
 SPORTS = ("MLB", "NFL", "NBA", "CBB", "CFB", "WNBA", "NHL", "MLS")
@@ -33,6 +34,7 @@ FIELDS = [
     "American Odds", "Break-even %", "Result", "Hypothetical Units", "Away Score",
     "Home Score", "Stored Result", "Projection Error", "Projection Bias", "Captured At",
     "Prediction As Of", "Source", "Rule", "Factors", "Snapshot Context", "Settlement Observed At", "Settlement Change",
+    "Game Status", "Away First Half", "Home First Half", "Half Version",
 ]
 
 
@@ -107,6 +109,7 @@ def base_row(sport, saved, track="Baseline", version=None):
         "Baseline Version": saved.get("model_version"), "Market Version": saved.get("market_version"),
         "Prediction As Of": saved.get("created_at"), "Confidence": saved.get("confidence"),
         "Away Score": saved.get("away_score"), "Home Score": saved.get("home_score"),
+        "Game Status": saved.get("status"),
         "Factors": saved.get("agent_notes") or saved.get("key_factors"),
         "Snapshot Context": json.dumps({
             key: saved.get(key) for key in ("rest_edge", "away_prior_games", "home_prior_games", "pregame_analysis", "weather_context")
@@ -180,8 +183,10 @@ def model_rows(sport, saved):
                "Factors": saved.get("challenger_features") or saved.get("challenger_calculation")}
         add_error(row, saved, row["Model Projection"])
         result.append(row)
-    if sport == "NFL" and saved.get("first_half_pick"):
+    if sport == "NFL" and (saved.get("first_half_pick") or saved.get("first_half_margin") is not None):
         result.append({**base, "Market": "First Half", "Evaluation Basis": "Halftime leader",
+                       "Model Projection": saved.get("first_half_margin"), "Half Version": saved.get("first_half_version"),
+                       "Away First Half": saved.get("away_first_half"), "Home First Half": saved.get("home_first_half"),
                        "Pick": saved.get("first_half_pick"), "Picked Team": saved.get("first_half_pick"),
                        "Result": saved.get("first_half_result") or "Pending"})
     return result
@@ -209,12 +214,12 @@ def market_rows(sport, saved):
     return result
 
 
-def collect_sport(sport):
+def collect_sport(sport, *, model_only=False):
     module = importlib.import_module("model_history" if sport == "MLB" else f"{sport.lower()}_model_history")
     connection = module.connect()
     try:
         history = read_table(connection, "model_history" if sport == "MLB" else f"{sport.lower()}_model_history")
-        markets = read_table(connection, "market_forward_snapshots", sport) if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
+        markets = read_table(connection, "market_forward_snapshots", sport) if not model_only and sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
         totals = read_table(connection, "challenger_total_predictions", sport) if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"} else []
     finally:
         connection.close()
@@ -238,7 +243,7 @@ def collect_sport(sport):
         saved["season"] = seasons.get((saved.get("game_id"), saved.get("model_version"), saved.get("market_version")))
         output.extend(market_rows(sport, saved))
     # CFB originally stored baseline quotes per signal, before the shared table.
-    if sport == "CFB":
+    if sport == "CFB" and not model_only:
         covered = {(r["Game ID"], r["Baseline Version"], r["Market Version"], r["Market"], r.get("Book")) for r in output if r["Evaluation Basis"] == "Market comparison" and r["Model Track"] == "Baseline"}
         for saved in history:
             for comparison in forward_rows([saved]):
@@ -434,7 +439,19 @@ def build_bundle(records, health, report_date, kind, now):
     if kind == "Weekly":
         files["turso_usage.csv"] = csv_text(usage_report())
     for label, window in (("period", primary), ("rolling_30", thirty), ("season", season_frame)):
-        files[f"{label}_summary.csv"] = csv_text(summary(window))
+        overview = summary(window)
+        files[f"{label}_summary.csv"] = csv_text(overview)
+        if kind == "Weekly":
+            detail = projection_detail(window)
+            paired = matched_projections(detail)
+            files[f"{label}_model_performance.csv"] = csv_text(performance_summary(detail))
+            files[f"{label}_model_vs_challenger.csv"] = csv_text(performance_summary(paired))
+            market = (overview.loc[overview["Evaluation Basis"].eq("Market comparison")]
+                      if not overview.empty else pd.DataFrame(columns=["Sport", "Evaluation Basis", "Market"]))
+            files[f"{label}_model_vs_market.csv"] = csv_text(market)
+            if label == "period":
+                files["projection_detail.csv"] = csv_text(detail)
+                files["matched_projection_detail.csv"] = csv_text(paired)
         teams = window.loc[window["Picked Team"].notna() & ~window["Picked Team"].isin(["Pass", "No Edge"])]
         files[f"{label}_team_records.csv"] = csv_text(summary(teams, ("Picked Team",)))
         matched = matched_records(window)
@@ -461,6 +478,7 @@ Model-result grading, market grading, and projection-only evaluation are separat
 Coverage warnings concern stored history, not proof of a missing scheduled game. Manual sports, stale snapshots, absent run telemetry and unavailable reads need investigation. A successful job alone does not prove complete slate coverage. Reports never fetch retrospective odds or change models.
 
 ## Review
+{WEEKLY_GUIDE if kind == "Weekly" else ""}
 - BLUF
 - Insights
 - Picks per team: record and percentage
@@ -474,6 +492,17 @@ No automatic weight changes or promotions. Model changes require approval, a new
     return {"report_date": str(report_date), "kind": kind, "generated_at": now,
             "partial": any(str(row.get("Read Status", "")).startswith("Unavailable") for row in health),
             "start": str(start), "end": str(end), "files": files}
+
+
+WEEKLY_GUIDE = """
+Compare period, rolling_30 and season CSVs:
+1. Model Performance: winner accuracy, target hits, MAE and signed bias by version.
+2. Model vs Market: sportsbook results, prices and units, separate from target hits.
+3. Model vs Challenger: same games, components and scores, without requiring odds.
+Check paired sample sizes and error before crediting higher hit rates. Lower targets
+are easier to meet. Margin bias is projected minus actual home differential;
+total bias is projected minus actual combined score. Winner accuracy excludes ties.
+"""
 
 
 def bundle_zip(bundle):

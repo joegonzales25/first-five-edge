@@ -79,7 +79,7 @@ load_cfb_performance_tables=lambda **kwargs:dict(tier=[],market=[])
 '''
         source += "load_cfb_history=lambda **kwargs:" + repr(rows) + "\n"
         source += "\n".join(ast.unparse(n) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names)
-        source += "\nrender_cfb_performance_section()"
+        source += "\nst.session_state.setdefault('cfb_performance_report_view', 'Model Results')\nrender_cfb_performance_section()"
         return AppTest.from_string(source).run()
 
     def test_model_dates_decision_filters_and_bottom_exports(self):

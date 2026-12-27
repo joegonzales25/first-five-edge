@@ -75,7 +75,7 @@ load_sport_market_history=lambda *args:[]
         source += "load_cbb_history=lambda **kwargs:" + repr(rows) + "\n"
         source += "market_report=lambda _:" + repr([market_row(Sport="CBB", Slate=today.isoformat())]) + "\n"
         source += "\n".join(ast.unparse(n) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names)
-        source += "\nrender_cbb_performance_section()"
+        source += "\nst.session_state.setdefault('cbb_performance_report_view', 'Model Results')\nrender_cbb_performance_section()"
         return AppTest.from_string(source).run()
 
     def test_date_presets_use_current_eastern_day_and_custom(self):

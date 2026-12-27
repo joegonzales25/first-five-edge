@@ -1,13 +1,74 @@
 """Stored daily and weekly report downloads, separate from live slate loading."""
 
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 import streamlit as st
 import nfl_scope
 
-from daily_reports import ET, SPORTS, bundle_zip, load_archive, load_archives
+from daily_reports import ET, SPORTS, bundle_zip, load_archive, load_archives, collect_sport, csv_text
+from projection_reporting import projection_detail, matched_projections, performance_summary
+
+
+@st.cache_data(ttl=300, max_entries=5)
+def stored_projections(sport):
+    records, _ = collect_sport(sport, model_only=True)
+    return projection_detail(pd.DataFrame(records))
+
+
+def performance_view(sport):
+    view = st.segmented_control(
+        "Report", ["Model Performance", "Model Results", "Model vs Market"],
+        default="Model Performance", key=f"{sport.lower()}_performance_report_view")
+    if view == "Model Performance":
+        render_projection_report(sport)
+    return view
+
+
+def render_projection_report(sport):
+    try:
+        detail = stored_projections(sport)
+    except Exception:
+        st.error("Stored projections are unavailable.")
+        return
+    window = st.selectbox("Report Window", ["Last 30", "Last 7", "All", "Custom"], key=f"{sport}-projection-window")
+    end = datetime.now(ET).date()
+    start = end - timedelta(days=6 if window == "Last 7" else 29)
+    if window == "Custom":
+        dates = st.date_input("Slate dates (ET)", (start, end), key=f"{sport}-projection-range")
+        if len(dates) != 2:
+            return
+        start, end = dates
+    if window != "All":
+        detail = detail.loc[detail["Slate"].between(str(start), str(end))]
+    if sport in ("NFL", "CFB"):
+        import cfb_data
+        filters, matches = ((cfb_data.SCOPE_FILTERS, cfb_data.scope_matches) if sport == "CFB"
+                            else (nfl_scope.FILTERS, nfl_scope.matches))
+        scope = st.selectbox("Game Scope", filters, key=f"{sport}-projection-scope")
+        if scope != "All":
+            detail = detail.loc[detail["Game Scope"].map(lambda value: matches(value, scope))]
+    if detail.empty:
+        st.info("No graded projections in this period.")
+        return
+    st.caption("Hits meet or exceed the projected margin or total. Winner % excludes ties. "
+               "MAE is average absolute error in points. Bias is projection minus actual (home minus away for margins).")
+    paired = matched_projections(detail)
+    for title, rows, slug in (("Model Performance", detail, "model_performance"),
+                              ("Model vs Challenger", paired, "model_vs_challenger")):
+        st.markdown(f"#### {title}")
+        if rows.empty:
+            st.info("No matched projections in this period.")
+            continue
+        summary = performance_summary(rows)
+        st.dataframe(summary, hide_index=True, width="stretch")
+        with st.expander(f"{title} details"):
+            st.dataframe(rows, hide_index=True, width="stretch")
+            for name, data in (("Summary", summary), ("Detail", rows)):
+                filename = f"{sport.lower()}_{slug}_{name.lower()}.csv"
+                st.download_button(f"Download {name} CSV", csv_text(data), filename, "text/csv",
+                                   icon=":material/download:", key=filename)
 
 
 @st.cache_data(ttl=300)
@@ -64,13 +125,15 @@ def render_reports():
             results = bundle["files"][filename]
             text = bundle["files"]["period_summary.csv"]
             frame = pd.read_csv(io.StringIO(text)) if text.strip() else pd.DataFrame()
-            if sport in ("NFL", "CFB") and f"{sport} Scope" in frame:
+            selection = "All"
+            if sport in ("NFL", "CFB") and (f"{sport} Scope" in frame or "period_model_performance.csv" in bundle["files"]):
                 import cfb_data
                 filters, matches = ((cfb_data.SCOPE_FILTERS, cfb_data.scope_matches) if sport == "CFB"
                                     else (nfl_scope.FILTERS, nfl_scope.matches))
                 selection = st.selectbox("Game Scope", filters, key=f"{sport.lower()}-scope-{kind}")
                 if selection != "All":
-                    frame = frame.loc[frame[f"{sport} Scope"].map(lambda value: matches(value, selection))]
+                    if f"{sport} Scope" in frame:
+                        frame = frame.loc[frame[f"{sport} Scope"].map(lambda value: matches(value, selection))]
                     rows = pd.read_csv(io.StringIO(results), dtype=str, keep_default_na=False)
                     results = rows.loc[rows["Game Scope"].map(lambda value: matches(value, selection))].to_csv(index=False)
             st.download_button("Download Results CSV", results,
@@ -80,6 +143,27 @@ def render_reports():
                 st.dataframe(frame if sport == "All" else frame.loc[frame["Sport"] == sport], hide_index=True, width="stretch")
             else:
                 st.info("No tracked records in this period.")
+            if kind == "Weekly" and "period_model_performance.csv" in bundle["files"]:
+                st.markdown("#### Weekly Review")
+                window = st.selectbox("Review Window", ["Completed week", "Rolling 30", "Season"])
+                prefix = {"Completed week": "period", "Rolling 30": "rolling_30", "Season": "season"}[window]
+                for title in ("Model Performance", "Model vs Market", "Model vs Challenger"):
+                    with st.expander(title):
+                        name = prefix + "_" + title.lower().replace(" ", "_") + ".csv"
+                        content = bundle["files"][name]
+                        data = pd.read_csv(io.StringIO(content), keep_default_na=False) if content.strip() else pd.DataFrame()
+                        if not data.empty and sport != "All":
+                            data = data.loc[data["Sport"].eq(sport)]
+                            if selection != "All":
+                                column = "Game Scope" if "Game Scope" in data else f"{sport} Scope"
+                                if column in data:
+                                    data = data.loc[data[column].map(lambda value: matches(value, selection))]
+                        if data.empty:
+                            st.info("No results for this selection.")
+                        else:
+                            st.dataframe(data, hide_index=True, width="stretch")
+                            st.download_button(f"Download {title} CSV", data.to_csv(index=False),
+                                               f"{sport}-{report_date}-{name}", "text/csv", key=name)
             with st.expander("Collection Health"):
                 health = pd.read_csv(io.StringIO(bundle["files"]["collection_health.csv"]))
                 st.dataframe(health, hide_index=True, width="stretch")

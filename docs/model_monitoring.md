@@ -15,6 +15,31 @@ Attach the ZIP or combined CSV here for analysis.
 
 ## Contents
 
+NFL, NBA, CBB, CFB and WNBA open **Perf > Model Performance** by default.
+Model Results keeps the original signal grading. Model vs Market keeps the
+sportsbook grading. Model Performance and its Model vs Challenger section use
+locked projections, including numerical targets on games without a signal
+or a quote. Use the summary and detail downloads to audit individual games.
+
+New weekly packages include three review tables for each of the completed
+week (period), rolling 30 days and season:
+
+- `*_model_performance.csv`: hits, misses, hit percentage, winner accuracy,
+  mean absolute error and signed bias. Game and NFL half projections hit
+  when the projected team leads by at least the displayed margin. Totals
+  hit when the combined score reaches the displayed total. Exact matches
+  count as hits. Ties miss directional margins but are excluded from winner
+  accuracy. Pending results, invalid scores and directionless margins are
+  excluded. Margin projection and actual are signed home minus away;
+  bias is projection minus actual. A lower target can be easier to hit.
+- `*_model_vs_market.csv`: existing market summary restricted to book comparisons.
+- `*_model_vs_challenger.csv`: projection metrics restricted to paired games,
+  matching slate, release, scope, component and scores, per Challenger version.
+
+Weekly `projection_detail.csv` and `matched_projection_detail.csv` provide
+the underlying period records. Older archives retain their original contents.
+
+
 - `combined.csv` and eight sport-specific CSVs: the selected period's records.
 - Period, rolling-30-day, and season summaries and selected-team records.
 - Period matched market detail plus period, rolling-30 and season matched

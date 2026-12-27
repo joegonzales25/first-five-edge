@@ -18,8 +18,10 @@ reports_ui.render_reports()
         app = AppTest.from_string("""
 import reports_ui
 from daily_reports import build_bundle
-from test_daily_reports import record, NOW
-bundles = {kind: build_bundle([record()], [{'Sport': 'NFL', 'Read Status': 'OK'}], '2026-12-28', kind, NOW)
+from test_daily_reports import record, NOW, saved
+from daily_reports import model_rows
+rows = model_rows("NFL", saved(challenger_status="Tracked", challenger_model_version="v2", challenger_model_margin=1))
+bundles = {kind: build_bundle([record(), *rows], [{'Sport': 'NFL', 'Read Status': 'OK'}], '2026-12-28', kind, NOW)
            for kind in ('Daily', 'Weekly')}
 reports_ui.archived_reports.clear()
 reports_ui.archived_bundle.clear()
@@ -29,10 +31,12 @@ reports_ui.render_reports()
 """).run()
         self.assertFalse(app.exception)
         self.assertEqual([tab.label for tab in app.tabs], ["Daily", "Weekly"])
-        self.assertEqual(len(app.get("download_button")), 4)
+        self.assertEqual(len(app.get("download_button")), 7)
+        for name in ("Model Performance", "Model vs Market", "Model vs Challenger"):
+            self.assertIn(name, [item.label for item in app.expander])
         app.selectbox(key="sport-Daily").select("NFL").run()
         self.assertFalse(app.exception)
-        self.assertEqual(app.dataframe[0].value["Sport"].tolist(), ["NFL"])
+        self.assertEqual(set(app.dataframe[0].value["Sport"]), {"NFL"})
         app.selectbox(key="nfl-scope-Daily").select("Postseason").run()
         self.assertFalse(app.exception)
         self.assertTrue(any("No tracked records" in note.value for note in app.info))

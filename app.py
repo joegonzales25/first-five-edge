@@ -6040,10 +6040,10 @@ def nfl_track_pick(row, market, segment, model_track):
 
 def render_nfl_performance():
     st.markdown("### NFL Performance")
-    report_view = st.segmented_control(
-        "Report", ["Model Results", "Model vs Market"], default="Model Results",
-        key="nfl_performance_report_view",
-    )
+    from reports_ui import performance_view
+    report_view = performance_view("NFL")
+    if report_view == "Model Performance":
+        return
     if report_view == "Model vs Market":
         render_nfl_market_performance()
         return
@@ -7305,8 +7305,14 @@ def mls_detail_rows(rows, market_filter="All", segment_filter="Official"):
 
 
 def render_wnba_performance_section():
-    render_sport_market_forward_test("WNBA")
     st.markdown("### WNBA Performance")
+    from reports_ui import performance_view
+    report_view = performance_view("WNBA")
+    if report_view == "Model Performance":
+        return
+    if report_view == "Model vs Market":
+        render_sport_market_forward_test("WNBA")
+        return
     model_version = MODEL_BASELINES["WNBA"]
     market_version = MARKET_RELEASES["WNBA"]
     current_summary = load_wnba_performance_summary(
@@ -7750,9 +7756,15 @@ def render_nba_current():
 
 def render_nba_performance_section():
     st.markdown("### NBA Performance")
+    from reports_ui import performance_view
+    report_view = performance_view("NBA")
+    if report_view == "Model Performance":
+        return
+    if report_view == "Model vs Market":
+        render_sport_market_forward_test("NBA")
+        return
     model_version = MODEL_BASELINES["NBA"]
     market_version = MARKET_RELEASES["NBA"]
-    render_sport_market_forward_test("NBA")
     current_summary = load_nba_performance_summary(
         model_version=model_version,
         market_version=market_version,
@@ -8166,10 +8178,10 @@ def render_cbb_current():
 
 def render_cbb_performance_section():
     st.markdown("### CBB Performance")
-    report_view = st.segmented_control(
-        "Report", ["Model Results", "Model vs Market"], default="Model Results",
-        key="cbb_performance_report_view",
-    )
+    from reports_ui import performance_view
+    report_view = performance_view("CBB")
+    if report_view == "Model Performance":
+        return
     if report_view == "Model vs Market":
         render_market_performance("CBB")
         return
@@ -8843,10 +8855,10 @@ def cfb_performance_groups(rows):
 
 def render_cfb_performance_section():
     st.markdown("### CFB Performance")
-    report_view = st.segmented_control(
-        "Report", ["Model Results", "Model vs Market"], default="Model Results",
-        key="cfb_performance_report_view",
-    )
+    from reports_ui import performance_view
+    report_view = performance_view("CFB")
+    if report_view == "Model Performance":
+        return
     if report_view == "Model vs Market":
         render_market_performance("CFB")
         return

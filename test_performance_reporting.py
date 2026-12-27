@@ -295,6 +295,7 @@ load_nfl_performance_summary=lambda **kwargs:dict(snapshots=1,completed=1,side_s
         function = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
                         and n.name == "render_nfl_performance")
         source = "import streamlit as st\nrender_nfl_model_performance=lambda:st.info('model')\nrender_nfl_market_performance=lambda:st.info('market')\n"
+        source += "st.session_state.setdefault('nfl_performance_report_view', 'Model Results')\n"
         source += ast.unparse(function) + "\nrender_nfl_performance()"
         app = AppTest.from_string(source).run()
         self.assertEqual(app.info[0].value, "model")
