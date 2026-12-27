@@ -43,6 +43,8 @@ class SnapshotPages(TestCase):
                 self.assertTrue(any("Snapshot as of:" in text and "N/A" not in text for text in captions))
                 self.assertEqual(markets.call_count, 1)
                 if sport == "NFL":
+                    self.assertFalse(any(text.startswith("Schedule as of:") for text in captions))
+                    self.assertEqual(sum(text.startswith("Snapshot as of:") for text in captions), 1)
                     self.assertEqual(history.call_args.kwargs["game_ids"], ["101"])
                 else:
                     self.assertEqual(str(history.call_args.kwargs["slate_date"]), str(day))

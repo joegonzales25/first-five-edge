@@ -88,11 +88,19 @@ def attach_market_context(slate, now=None, sport="CFB"):
     url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/summary"
     nfl_ids = {}
     if sport == "NFL":
+        cutoff = pd.to_datetime(now or datetime.now(timezone.utc), utc=True)
+        started = {}
         dates = set()
-        for _, row in result.iterrows():
+        for index, row in result.iterrows():
             kickoff = pd.to_datetime(row.get("Scheduled Kickoff", row.get("Sort Date")), utc=True, errors="coerce")
-            if pd.notna(kickoff) and kickoff > pd.to_datetime(now or datetime.now(timezone.utc), utc=True):
-                dates.add(kickoff.tz_convert("America/New_York").strftime("%Y%m%d"))
+            if pd.isna(kickoff):
+                continue
+            day = kickoff.tz_convert("America/New_York").strftime("%Y%m%d")
+            if kickoff > cutoff:
+                dates.add(day)
+            elif row.get("Status") == "Scheduled" and cutoff - kickoff < pd.Timedelta(days=1):
+                dates.add(day)
+                started[(day, row.get("Away"), row.get("Home"))] = index
         for day in sorted(dates):
             try:
                 response = requests.get(f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard",
@@ -104,6 +112,16 @@ def attach_market_context(slate, now=None, sport="CFB"):
                     aliases = {"LAR": "LA", "WSH": "WAS"}
                     key = (day, aliases.get(teams.get("away"), teams.get("away")), aliases.get(teams.get("home"), teams.get("home")))
                     nfl_ids[key] = str(event.get("id") or "")
+                    if key in started:
+                        # Only update the status. Scores and settlement stay with the NFL results feed.
+                        info = (event.get("status") or contest.get("status") or {}).get("type") or {}
+                        label = {"STATUS_DELAYED": "Delayed", "STATUS_POSTPONED": "Postponed",
+                                 "STATUS_SUSPENDED": "Suspended", "STATUS_CANCELED": "Canceled",
+                                 "STATUS_HALFTIME": "Halftime"}.get(info.get("name"))
+                        if not label and info.get("state") == "in":
+                            label = "In Progress"
+                        if label:
+                            result.at[started[key], "Status"] = label
             except (requests.RequestException, ValueError):
                 print(f"NFL market event mapping unavailable for {day}.")
 

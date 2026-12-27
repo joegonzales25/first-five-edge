@@ -115,6 +115,26 @@ class MarketForwardTests(unittest.TestCase):
         self.assertEqual(self.connection.execute("SELECT model_margin FROM nfl_model_history").fetchone()[0], 2)
 
     @patch("cfb_market.requests.get")
+    def test_nfl_started_game_uses_scoreboard_status_only(self, get):
+        frame = pd.DataFrame([{"Game ID": "game", "Scheduled Kickoff": "2026-12-26T21:30Z",
+                               "Status": "Scheduled", "Away": "CIN", "Home": "IND"}])
+        contest = {"competitors": [
+            {"homeAway": "away", "team": {"abbreviation": "CIN"}},
+            {"homeAway": "home", "team": {"abbreviation": "IND"}},
+        ]}
+        for info, expected in [({"state": "in"}, "In Progress"),
+                               ({"state": "in", "name": "STATUS_DELAYED"}, "Delayed"),
+                               ({"state": "post"}, "Scheduled")]:
+            get.reset_mock()
+            get.return_value.json.return_value = {"events": [
+                {"id": "1", "competitions": [contest], "status": {"type": info}}]}
+            result = attach_market_context(frame, now="2026-12-27T00:46Z", sport="NFL")
+            self.assertEqual(result.iloc[0]["Status"], expected)
+            self.assertIsNone(result.iloc[0]["Market Context"])
+            self.assertEqual(get.call_count, 1)
+            self.assertEqual(get.call_args.kwargs["params"]["dates"], "20261226")
+
+    @patch("cfb_market.requests.get")
     def test_nfl_schedule_id_resolves_to_espn_event(self, get):
         contest = {"competitors": [
             {"homeAway": "away", "team": {"abbreviation": "NE"}},

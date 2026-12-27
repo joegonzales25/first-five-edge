@@ -111,6 +111,10 @@ class NflCardStatusTests(unittest.TestCase):
 
     def test_newer_schedule_wins(self):
         self.assertEqual(card_status(
+            {"status": "Scheduled", "updated_at": "2026-09-20T19:00:00Z"},
+            {"Status": "In Progress", "Snapshot Updated At": "2026-09-20T18:00:00Z"},
+        ), "In Progress")
+        self.assertEqual(card_status(
             {"status": "Postponed", "updated_at": "2026-09-20T19:00:00Z"},
             {"Status": "Scheduled", "Snapshot Updated At": "2026-09-20T18:00:00Z"},
         ), "Postponed")

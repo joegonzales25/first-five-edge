@@ -5677,6 +5677,11 @@ def sort_nfl_game_cards(games, now=None):
 def nfl_card_status(schedule, snapshot):
     schedule_status = schedule.get("status")
     snapshot_status = snapshot.get("Status")
+    # A newer schedule sync can still have only a pregame placeholder.
+    if schedule_status == "Final" or snapshot_status == "Final":
+        return "Final"
+    if schedule_status == "Scheduled" and snapshot_status:
+        return snapshot_status
     schedule_time = pd.to_datetime(schedule.get("updated_at"), utc=True, errors="coerce")
     snapshot_time = pd.to_datetime(snapshot.get("Snapshot Updated At"), utc=True, errors="coerce")
     if snapshot_status and (
@@ -5719,6 +5724,9 @@ def nfl_schedule_inventory_slate(schedule_rows, history_rows, feature_rows):
             snapshot_status = str(row.get("Snapshot Status") or "")
             status = nfl_card_status(schedule, row)
             if str(status).lower() == "final":
+                if schedule.get("status") == "Final" and row.get("Status") != "Final":
+                    row["Away Score"] = schedule.get("away_score")
+                    row["Home Score"] = schedule.get("home_score")
                 decision_state = "Final"
             elif snapshot_status == "Locked":
                 decision_state = "Prediction Locked"
@@ -6571,7 +6579,6 @@ def render_nfl_current(selected_filter_override=None):
     attach_slate_markets(slate, "NFL")
     if slate.empty:
         st.caption("0 of 0")
-        st.caption(format_nfl_schedule_caption(selected_schedule_rows))
         st.caption(format_snapshot_caption(history_rows))
         st.divider()
         st.info(
@@ -6581,6 +6588,9 @@ def render_nfl_current(selected_filter_override=None):
         return
     slate = slate.copy()
     slate["Game Time"] = slate.apply(format_local_card_time, axis=1)
+    kickoff = pd.to_datetime(slate["Sort Date"], utc=True, errors="coerce")
+    pending = slate["Status"].eq("Scheduled") & kickoff.le(pd.Timestamp.now(tz="UTC"))
+    slate.loc[pending, "Status"] = "Status pending"
 
     base_filtered = filter_nfl_games(slate, selected_filter)
     filtered = apply_secondary_filters(
@@ -6592,7 +6602,6 @@ def render_nfl_current(selected_filter_override=None):
     )
 
     st.caption(f"{len(filtered)} of {len(slate)}")
-    st.caption(format_nfl_schedule_caption(selected_schedule_rows))
     st.caption(format_snapshot_caption(history_rows))
     st.divider()
 
