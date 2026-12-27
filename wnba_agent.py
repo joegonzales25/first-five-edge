@@ -4,6 +4,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from decision_factors import rolling
 from challenger_totals import attach_total_challenger
 
 from basketball_model import (
@@ -413,6 +414,11 @@ def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None,
                     "Away Prior Games": away_state.games,
                     "Home Prior Games": home_state.games,
                     "Rest Edge": round(rest_edge, 2),
+                    "Decision Factors": rolling(
+                        (away_state, home_state), [away_rating, home_rating], league_total,
+                        config.home_court, rest_edge, config,
+                        [float(game[k]) if pd.notna(game.get(k)) else None for k in ("away_rest", "home_rest")],
+                    ),
                     "Key Factors Summary": key_factors_summary(notes),
                     "Key Factors List": split_notes(notes),
                     "Agent Notes": notes,

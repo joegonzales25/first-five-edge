@@ -53,6 +53,8 @@ class CfbSpreadTests(unittest.TestCase):
         side = project(self.slate.iloc[0], profiles, pd.Timestamp("2026-11-01").date())
         self.assertEqual(side["maturity"], "C")
         self.assertEqual(side["margin"], 4.5)
+        self.assertEqual(side["home"]["sacks_forced"], .2)
+        self.assertEqual(side["home"]["sacks_allowed"], 0)
         self.assertEqual(side["sack_adjustment"], 1)
         self.assertEqual(side["turnover_adjustment"], 1)
 

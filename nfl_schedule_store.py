@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import nfl_scope
 
-from nfl_challenger import CORE_FEATURES, OPTIONAL_FEATURES, normalize_features
+from nfl_challenger import CORE_FEATURES, OPTIONAL_FEATURES, PROFILE_FIELDS, normalize_features
 from nfl_maturity import SAMPLE_FIELDS, spread_grade
 from nfl_model_history import DB_PATH, connect, fetch_one, fetch_rows
 
@@ -264,7 +264,7 @@ def feature_values(row, feature_version, source, default_as_of, now_text):
     game_id = str(clean_value(row.get("game_id")) or "")
     raw_features = {
         column: clean_value(row.get(column))
-        for column in (*CORE_FEATURES, *OPTIONAL_FEATURES, *SAMPLE_FIELDS)
+        for column in (*CORE_FEATURES, *OPTIONAL_FEATURES, *SAMPLE_FIELDS, *PROFILE_FIELDS)
     }
     features = normalize_features(raw_features)
     available = sum(features.get(column) is not None for column in CORE_FEATURES)

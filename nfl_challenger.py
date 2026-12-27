@@ -16,6 +16,8 @@ CORE_FEATURES = (
     "sack_rate_diff",
     "explosive_play_diff",
 )
+PROFILE_METRICS = ("net_epa", "early_success", "qb_epa", "explosive", "sacks_allowed", "sacks_forced")
+PROFILE_FIELDS = tuple(f"{side}_{metric}" for side in ("away", "home") for metric in PROFILE_METRICS)
 OPTIONAL_FEATURES = (
     "dvoa_diff",
     "pace_diff",
@@ -131,16 +133,21 @@ def evaluate_challenger(row, raw_features=None, config=None):
         features["home_field"] = 0.0
     home_field = safe_number(features.get("home_field")) or 0.0
     rest_adjustment = safe_number(features.get("rest_adjustment")) or 0.0
-    margin = (
-        features["net_epa_diff"] * 20.0
-        + features["early_down_success_diff"] * 25.0
-        + features["qb_epa_diff"] * 10.0
-        + features["sack_rate_diff"] * 15.0
-        + features["explosive_play_diff"] * 20.0
-        + (features.get("dvoa_diff") or 0.0) * 8.0
-        + home_field
-        + rest_adjustment
-    )
+    effects = {
+        "Net EPA": features["net_epa_diff"] * 20.0,
+        "Early downs": features["early_down_success_diff"] * 25.0,
+        "QB EPA": features["qb_epa_diff"] * 10.0,
+        "Sacks": features["sack_rate_diff"] * 15.0,
+        "Explosives": features["explosive_play_diff"] * 20.0,
+    }
+    if features.get("dvoa_diff") is not None:
+        effects["DVOA"] = features["dvoa_diff"] * 8.0
+    effects.update(Venue=home_field, Rest=rest_adjustment)
+    # Keep the original left-to-right addition order, including on Python 3.12+.
+    margin = 0.0
+    for value in effects.values():
+        margin += value
+    features["effects"] = effects
     confidence = challenger_confidence(margin, config)
     predicted_winner = None
     if confidence != "Pass":
@@ -223,7 +230,7 @@ def load_feature_file(path):
 def attach_features(games, feature_frame):
     feature_columns = [
         column
-        for column in (*CORE_FEATURES, *OPTIONAL_FEATURES, *SAMPLE_FIELDS)
+        for column in (*CORE_FEATURES, *OPTIONAL_FEATURES, *SAMPLE_FIELDS, *PROFILE_FIELDS)
         if column in feature_frame.columns
     ]
     feature_map = {

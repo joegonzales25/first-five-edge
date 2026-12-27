@@ -156,6 +156,18 @@ def render_reports():
                                 st.markdown(bundle["files"]["executive_summary.md"])
                     else:
                         st.caption("Written weekly reviews cover all game scopes.")
+                    if "decision_factors.csv" in bundle["files"]:
+                        factors = pd.read_csv(io.StringIO(bundle["files"]["decision_factors.csv"]),
+                                              dtype=str, keep_default_na=False)
+                        if sport != "All":
+                            factors = factors.loc[factors["Sport"].eq(sport)]
+                        if selection != "All":
+                            factors = factors.loc[factors["Game Scope"].map(lambda value: matches(value, selection))]
+                        if not factors.empty:
+                            with st.expander("Decision factors | Completed week"):
+                                st.dataframe(factors, hide_index=True, width="stretch")
+                                st.download_button("Download Decision Factors CSV", factors.to_csv(index=False),
+                                                   f"{sport}-{report_date}-factors.csv", "text/csv", key="weekly-factors")
                     if sport in ("All", "NFL", "CFB") and "football_penalties.csv" in bundle["files"]:
                         penalties = pd.read_csv(io.StringIO(bundle["files"]["football_penalties.csv"]),
                                                 dtype=str, keep_default_na=False)

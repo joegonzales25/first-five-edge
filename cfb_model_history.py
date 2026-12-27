@@ -1,4 +1,5 @@
 import json
+from decision_factors import encode, unpack
 import math
 import numbers
 import os
@@ -168,6 +169,7 @@ def init_db(connection):
         "away_rank": "INTEGER",
         "home_rank": "INTEGER",
         "pregame_analysis": "TEXT",
+        "decision_factors": "TEXT",
         "market_context": "TEXT",
         "game_scope": "TEXT",
     }.items():
@@ -295,6 +297,8 @@ def prediction_values(
         "away_rank": safe_int(row.get("Away Rank")),
         "home_rank": safe_int(row.get("Home Rank")),
         "pregame_analysis": row.get("Pregame Analysis"),
+        "decision_factors": encode(unpack(row.get("Decision Factors")).get(
+            {"Full Game": "Game", "Scoring Environment": "Total"}.get(market))),
         "market_context": (
             json.dumps(context, allow_nan=False)
             if (context := valid_context(row.get("Market Context"), row.get("Scheduled Kickoff"), now_text))
@@ -380,6 +384,7 @@ def update_open_prediction(connection, row_id, values):
         "model_margin",
         "projected_total",
         "league_total_baseline",
+        "decision_factors",
         "status",
         "data_quality",
         "downgrade_reasons",

@@ -170,11 +170,16 @@ def forecast(row, fit, sport, day):
     pace = (a["pace"] + h["pace"]) / 2
     # Small matchup correction in points/100; efficiency already captures most of these effects.
     def expected(team, opponent):
-        adjustment = sum(weight * (team[k] + opponent["allowed_"+k] - 2*league[k])
-                         for k, weight in (("efg", 20), ("turnovers", -12), ("rebounds", 6), ("free_throws", 4)))
-        return (league["eff"] + team["offense"] + opponent["defense"] + adjustment) * pace / 100
+        corrections = {name: weight * (team[k] + opponent["allowed_"+k] - 2*league[k])
+                       for name, k, weight in (("Shooting", "efg", 20), ("Turnovers", "turnovers", -12),
+                                               ("Rebounds", "rebounds", 6), ("Free throws", "free_throws", 4))}
+        adjustment = sum(corrections.values())
+        effects = {"League": league["eff"], "Offense": team["offense"], "Defense": opponent["defense"],
+                   **corrections}
+        points = (league["eff"] + team["offense"] + opponent["defense"] + adjustment) * pace / 100
+        return points, {name: value * pace / 100 for name, value in effects.items()}
 
-    away, home = expected(a, h), expected(h, a)
+    (away, away_effects), (home, home_effects) = expected(a, h), expected(h, a)
     _, _, court, rest = PARAMS[sport]
     venue = 0 if row.get("Neutral Site") else court
     rest_delta = rest * max(-3, min(3, number(row.get("Rest Edge")) or 0))
@@ -187,6 +192,10 @@ def forecast(row, fit, sport, day):
     calculation = json.dumps(dict(inputs="Opponent-adjusted box scores and rest", training_before_et=str(day),
         maturity=grade, tracking_only=grade == "D",
         training_games=count, away_games=a["games"], home_games=h["games"], away=a, home=h,
+        away_points=away, home_points=home,
+        game_effects={**{key: home_effects[key] - value for key, value in away_effects.items()},
+                      "Venue": venue, "Rest": rest_delta},
+        total_effects={key: home_effects[key] + value for key, value in away_effects.items()},
         pace=pace, home_court=venue, rest_adjustment=rest_delta, margin=margin, winner=winner,
         spread_version=SPREAD, version=TOTAL), allow_nan=False)
     return {"Challenger Model Version": SPREAD, "Challenger Status": "Tracked", "Challenger Maturity": grade,

@@ -2,6 +2,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from decision_factors import rolling
 import nfl_scope
 from challenger_totals import attach_total_challenger
 
@@ -429,6 +430,11 @@ def build_current_slate(season=None, week=None, today=None, games=None):
                     "Projected Total": round(projected_total, 2),
                     "League Total Baseline": round(league_total, 2),
                     "Rest Edge": rest_edge,
+                    "Decision Factors": rolling(
+                        (away_state, home_state), [away_rating, home_rating], league_total,
+                        home_field, rest_edge, config,
+                        [float(game[k]) if pd.notna(game.get(k)) else None for k in ("away_rest", "home_rest")],
+                    ),
                     "Key Factors Summary": key_factors_summary(notes),
                     "Key Factors List": split_notes(notes),
                     "Agent Notes": notes,

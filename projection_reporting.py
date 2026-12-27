@@ -15,7 +15,7 @@ COMPONENT = {"Side": "Game", "Full Game": "Game", "Scoring": "Total",
              "Scoring Environment": "Total", "Total": "Total", "First Half": "Half"}
 
 
-def projection_detail(frame):
+def projection_detail(frame, *, include_sources=False):
     """Input is normalized locked history from daily_reports, not sportsbook observations."""
     rows = []
     if not frame.empty:
@@ -41,7 +41,8 @@ def projection_detail(frame):
                      "Projected Team": None if total else r["Home"] if target > 0 else r["Away"],
                      "Winner Correct": None if total or actual == 0 else actual * target > 0,
                      "Absolute Error": abs(target - actual), "Bias": target - actual})
-    return pd.DataFrame(rows, columns=DETAIL).drop_duplicates(KEY + ["Model Track", "Model"], keep=False)
+    columns = DETAIL + (["Snapshot Context", "Factors"] if include_sources else [])
+    return pd.DataFrame(rows, columns=columns).drop_duplicates(KEY + ["Model Track", "Model"], keep=False)
 
 
 def matched_projections(detail):

@@ -60,6 +60,8 @@ def profile(rows, rating):
             boxes += 1
     return {"rating": rating, "games": len(rows), "opponents": opponents, "maturity": grade,
             "turnover_games": len(turnovers), "sack_games": boxes,
+            "sacks_forced": made / faced if boxes >= 4 and faced else None,
+            "sacks_allowed": allowed / drops if boxes >= 4 and drops else None,
             "turnover_margin": sum(turnovers) / len(turnovers) if len(turnovers) >= 4 else None,
             "net_sack_rate": made / faced - allowed / drops if boxes >= 4 and faced and drops else None}
 
@@ -84,6 +86,7 @@ def project(row, profiles, day):
             "ridge": RIDGE, "margin_limit": LIMIT, "away": away, "home": home,
             "maturity": max(away["maturity"], home["maturity"]), "home_field": field,
             "sack_adjustment": sacks, "turnover_adjustment": turnovers,
+            "rating_gap": home["rating"] - away["rating"],
             "margin": margin, "winner": row["Home"] if margin > 0 else row["Away"]}
 
 

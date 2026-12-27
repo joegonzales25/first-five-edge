@@ -1,4 +1,5 @@
 import json
+from decision_factors import encode
 import math
 import numbers
 import os
@@ -145,6 +146,8 @@ def init_db(connection):
         "game_scope": "TEXT",
         "weather_context": "TEXT",
         "pregame_analysis": "TEXT",
+        "decision_factors": "TEXT",
+        "first_half_factors": "TEXT",
         "first_half_version": "TEXT",
         "first_half_pick": "TEXT",
         "first_half_margin": "REAL",
@@ -307,6 +310,8 @@ def prediction_values(row, market_version, model_version, now_text):
     return {
         "weather_context": valid_weather_context(row.get("Weather Context"), row.get("Scheduled Kickoff"), now_text),
         "pregame_analysis": row.get("Pregame Analysis"),
+        "decision_factors": encode(row.get("Decision Factors")),
+        "first_half_factors": encode(row.get("First Half Factors")),
         "first_half_version": row.get("First Half Version"),
         "first_half_pick": row.get("First Half Pick"),
         "first_half_margin": safe_float(row.get("First Half Margin")),
@@ -606,6 +611,7 @@ def record_nfl_history(
                 )
                 if not is_open:
                     values["pregame_analysis"] = None
+                    values["decision_factors"] = values["first_half_factors"] = None
                     values["weather_context"] = None
                     values["snapshot_status"] = "Not Tracked"
                     values["locked_at"] = now_text

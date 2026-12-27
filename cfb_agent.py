@@ -3,6 +3,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from decision_factors import college_football
 from challenger_totals import attach_total_challenger
 
 from cfb_data import cfb_game_scope, load_cfb_prior_season, load_cfb_season
@@ -490,6 +491,8 @@ def build_current_slate(
                 "Away Preseason Games": away_state.prior_games,
                 "Home Preseason Games": home_state.prior_games,
                 "Away Preseason Rating": away_state.preseason_rating,
+                "Decision Factors": college_football(
+                    (away_state, home_state), league_total, home_field, RATING_POINTS_SCALE),
                 "Home Preseason Rating": home_state.preseason_rating,
                 "Away Preseason Offense": away_state.preseason_offense,
                 "Home Preseason Offense": home_state.preseason_offense,

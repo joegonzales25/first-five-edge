@@ -5,6 +5,8 @@ import streamlit as st
 
 from cfb_market import decode_context, number
 from model_info import MODEL_NAMES
+from decision_factors import challenger
+from decision_factor_ui import render_factors
 
 
 def calculation(raw):
@@ -63,12 +65,20 @@ def render_challenger_summary(row, sport, matches):
     if forecast is None or margin is None:
         st.caption(qualification(sport))
 
-    if sport not in ("NBA", "CBB", "WNBA"):
-        return
     inputs = calculation(spread.get("calculation")) or calculation(saved.get("challenger_calculation"))
+    if sport == "NFL" and not inputs:
+        inputs = calculation(row.get("Challenger Features"))
     box = calculation(total.get("calculation"))
     if not inputs and version and box.get("spread_version") == version:
         inputs = box
+    sections = {}
+    if margin is not None:
+        sections["Game"] = challenger(sport, "Game", inputs)
+    if forecast is not None:
+        sections["Total"] = challenger(sport, "Total", box)
+    render_factors(row, sections)
+    if sport not in ("NBA", "CBB", "WNBA"):
+        return
     metrics = [
         ("Status", status), ("Spread version", version or saved.get("challenger_model_version")),
         ("Home margin", margin), ("Side edge", saved.get("challenger_side_edge")),
@@ -91,13 +101,3 @@ def render_challenger_summary(row, sport, matches):
         st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(lines))
     if inputs.get("maturity") == "D":
         st.caption("D: experimental tracking only.")
-    if all(isinstance(inputs.get(side), dict) for side in ("away", "home")):
-        teams = [inputs["away"], inputs["home"]]
-        factors = []
-        for label, key in (("Offense", "offense"), ("Defense", "defense"), ("Effective FG", "efg"),
-                           ("Turnover rate", "turnovers"), ("Rebound rate", "rebounds"), ("Free throw rate", "free_throws")):
-            values = [number(team.get(key)) for team in teams]
-            if None not in values:
-                factors.append(f"| {label} | {values[0]:.3f} | {values[1]:.3f} |")
-        if factors:
-            st.markdown(f"| Factor | {row.get('Away')} | {row.get('Home')} |\n|---|---|---|\n" + "\n".join(factors))

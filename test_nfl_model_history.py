@@ -38,6 +38,8 @@ class NflModelHistoryTests(unittest.TestCase):
             "First Half Version": "0.1.0-watch", "First Half Pick": "KC",
             "First Half Tracking Segment": "Watch", "First Half Margin": 3.0,
             "Pregame Analysis": '{"version":1,"as_of":"pregame"}',
+            "Decision Factors": {"Game": {"points": {"Venue": 1.8}}},
+            "First Half Factors": {"points": {"Venue": 1}},
         }
         now = datetime(2026, 9, 20, 12, tzinfo=timezone.utc)
         try:
@@ -64,6 +66,7 @@ class NflModelHistoryTests(unittest.TestCase):
                 record_nfl_history(pd.DataFrame([row]), "test", "test", now=now)
                 connection.execute("UPDATE nfl_model_history SET snapshot_status = 'Locked'")
                 row["Pregame Analysis"] = '{"as_of":"after kickoff"}'
+                row["Decision Factors"] = row["First Half Factors"] = {}
                 row.update({"First Half Pick": "IND", "Away First Half": 7, "Home First Half": 7})
                 row.update({"Predicted Winner": "IND", "Status": "Final", "Actual Winner": "KC", "Away Score": 10, "Home Score": 20, "Actual Total": 30})
                 record_nfl_history(pd.DataFrame([row]), "test", "test", now=now)
@@ -73,6 +76,8 @@ class NflModelHistoryTests(unittest.TestCase):
                 self.assertEqual(stored["first_half_pick"], "KC")
                 self.assertEqual(stored["first_half_result"], "Push")
                 self.assertIn("pregame", stored["pregame_analysis"])
+                self.assertIn('"Venue":1.8', stored["decision_factors"])
+                self.assertIn('"Venue":1', stored["first_half_factors"])
                 late = {**row, "Game ID": "late-first-seen"}
                 record_nfl_history(pd.DataFrame([late]), "test", "test", now=now)
                 self.assertIsNone(connection.execute("SELECT pregame_analysis FROM nfl_model_history WHERE game_id = 'late-first-seen'").fetchone()[0])

@@ -108,6 +108,11 @@ def predict(away, home, kickoff, history, neutral=False):
     pick = home if margin > 0 else away
     tracked = abs(margin) >= 2
     return {**empty, "First Half Margin": round(margin, 2),
+            "First Half Factors": {
+                "pairs": {"Half rating": [float(coefficients[indices[t]]) for t in (away, home)],
+                          "Prior games": counts},
+                "points": {"Rating gap": float(coefficients[indices[home]] - coefficients[indices[away]]),
+                           "Venue": 0 if neutral else float(coefficients[-1])}},
             "First Half Pick": pick if tracked else None,
             "First Half Tracking Segment": "Watch" if tracked else "No Edge",
             "Early Edge": f"{pick} Watch" if tracked else "Pass"}

@@ -9,7 +9,7 @@ import nfl_scope
 
 from nfl_agent import parse_schedule_kickoff
 from nfl_backtest import ModelConfig
-from nfl_challenger import CORE_FEATURES, safe_number
+from nfl_challenger import CORE_FEATURES, PROFILE_METRICS, safe_number
 from nfl_maturity import COUNTS
 
 FEATURE_VERSION = "0.3.0-pbp"
@@ -138,6 +138,8 @@ def build_feature_frame(games, pbp, now=None):
             home, away = profiles[game.home_team, postseason], profiles[game.away_team, postseason]
             row = {"game_id": str(game.game_id), "as_of": cutoff.isoformat()}
             for side, profile in (("away", away), ("home", home)):
+                for metric in PROFILE_METRICS:
+                    row[f"{side}_{metric}"] = profile.get(metric)
                 for field in COUNTS:
                     row[f"{side}_{field}"] = profile.get(f"sample_{field}")
             for feature, metric in (("net_epa_diff", "net_epa"), ("early_down_success_diff", "early_success"),

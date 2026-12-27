@@ -4,6 +4,7 @@ import json
 import pandas as pd
 
 from model_info import MODEL_NAMES
+from decision_factors import challenger, numeric, unpack
 from projection_reporting import GROUP, SPORTS
 
 
@@ -100,7 +101,52 @@ def discipline_review(games, penalties):
     return lines
 
 
-def sport_review(sport, dates, windows, detail, health, penalties):
+def factor_evaluation(detail):
+    """Only use complete contribution sets that reconcile to the graded forecast."""
+    columns = GROUP + ["Game ID", "Slate", "Game", "Projection", "Actual", "Target Result",
+                       "Absolute Error", "Bias", "Factor", "Points", "Direction"]
+    rows = []
+    for row in detail.to_dict("records"):
+        component = row["Component"]
+        if row["Model Track"] == "Challenger":
+            data = challenger(row["Sport"], component, row["Factors"])
+        else:
+            context = unpack(row["Snapshot Context"])
+            data = unpack(context.get("decision_factors"))
+            if component == "Half":
+                data = unpack(context.get("half_factors"))
+            elif row["Sport"] != "CFB":
+                data = unpack(data.get(component))
+        effects = {k: v for k, v in unpack(data.get("points")).items() if numeric(v)}
+        if not effects or abs(sum(effects.values()) - row["Projection"]) > .005001:
+            continue
+        for name, value in effects.items():
+            direction = ("Higher" if value > 0 else "Lower") if component == "Total" else (
+                "Home" if value > 0 else "Away")
+            rows.append({**row, "Factor": name, "Points": value, "Direction": direction if value else "Neutral"})
+    return pd.DataFrame(rows, columns=columns)
+
+
+def factor_review(games, factors):
+    count = len(factors.drop_duplicates(GROUP + ["Game ID", "Slate"]))
+    lines = ["### Decision Factors", f"Reconciled point breakdowns: {count} of {len(games)} graded projections."]
+    if not count:
+        return lines
+    lines.append("Results are for the full projection, grouped by factor direction. Positive points favor "
+                 "home or raise the total. These associations do not establish a factor's individual accuracy.")
+    for _, group in factors.groupby(GROUP, dropna=False):
+        first = group.iloc[0]
+        table = [f"**{cohort(first)} | {first['Component']}**", "",
+                 "| Factor | Direction | Avg pts | Target record | MAE |", "|---|---|---:|---|---:|"]
+        for (name, direction), subset in group.groupby(["Factor", "Direction"]):
+            hits = int(subset["Target Result"].eq("Win").sum())
+            table.append(f"| {label(name)} | {direction} | {subset['Points'].mean():+.2f} | "
+                         f"{record(hits, len(subset)-hits)} | {subset['Absolute Error'].mean():.2f} |")
+        lines.append("\n".join(table))
+    return lines
+
+
+def sport_review(sport, dates, windows, detail, health, penalties, factors=None):
     model = MODEL_NAMES[sport]
     performance, market, matched = windows["period"]
     rows = performance.loc[performance["Sport"].eq(sport)].to_dict("records")
@@ -152,6 +198,8 @@ def sport_review(sport, dates, windows, detail, health, penalties):
     if teams.empty:
         lines.append("No graded team projections.")
 
+    if factors is not None:
+        lines.extend(factor_review(games, factors.loc[factors["Sport"].eq(sport)]))
     if sport in ("NFL", "CFB"):
         lines.extend(discipline_review(games, penalties.loc[penalties["Sport"].eq(sport)]))
     lines.append("### Model vs Market")
@@ -205,7 +253,7 @@ def sport_review(sport, dates, windows, detail, health, penalties):
     return "\n\n".join(lines), f"- **{sport}:** {bluf} {benchmark} {' '.join(warnings)} {action}"
 
 
-def weekly_reviews(start, end, windows, detail, health, penalties):
+def weekly_reviews(start, end, windows, detail, health, penalties, factors=None):
     dates = f"{start} through {end} (ET)"
     status = {r.get("Sport"): r for r in health}
     files = {}
@@ -213,7 +261,7 @@ def weekly_reviews(start, end, windows, detail, health, penalties):
                  "Each sport is evaluated separately. Highlights use the largest weekly game cohort "
                  "and largest matched sample. Lower MAE is better; lower targets can inflate hit rates."]
     for sport in SPORTS:
-        review, highlight = sport_review(sport, dates, windows, detail, status, penalties)
+        review, highlight = sport_review(sport, dates, windows, detail, status, penalties, factors)
         files[f"review_{sport.lower()}.md"] = review
         executive.append(highlight)
     executive.append("Review these findings against the next completed week. Small samples are inconclusive. "

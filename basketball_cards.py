@@ -6,6 +6,8 @@ import pandas as pd
 
 def encode_card_context(row):
     context = {}
+    if isinstance(row.get("Decision Factors"), dict):
+        context["Decision Factors"] = row["Decision Factors"]
     for key in ("Away Record", "Home Record", "Away Abbreviation", "Home Abbreviation", "Away Last 5 Results", "Home Last 5 Results",
                 "Key Factors List", "Sort Date", "Away Conference", "Home Conference", "Away Rank", "Home Rank"):
         value = row.get(key)
@@ -33,6 +35,7 @@ def basketball_cards(sport, history, markets):
             "Scoring Result": saved.get("scoring_result") or "Pending",
             "Away Abbreviation": context.get("Away Abbreviation"),
             "Away Record": context.get("Away Record"),
+            "Decision Factors": context.get("Decision Factors"),
             "Home Record": context.get("Home Record"),
             "Home Abbreviation": context.get("Home Abbreviation"),
             "Away Last 5 Results": context.get("Away Last 5 Results") or [],

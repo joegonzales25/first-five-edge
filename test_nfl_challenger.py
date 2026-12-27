@@ -44,6 +44,7 @@ class NflChallengerTests(unittest.TestCase):
         self.assertEqual(values["Challenger Predicted Winner"], "HME")
         self.assertNotEqual(values["Challenger Side Edge"], "Not Tracked")
         self.assertEqual(values["Challenger Features"]["dvoa_diff"], 0.10)
+        self.assertAlmostEqual(sum(values["Challenger Features"]["effects"].values()), 8.75)
 
     def test_feature_file_contract_and_attachment(self):
         with tempfile.TemporaryDirectory() as temp_dir:

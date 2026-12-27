@@ -20,7 +20,8 @@ from model_info import MODEL_NAMES
 from basketball_boxes import stored_maturity
 from performance_reporting import market_statistics
 from projection_reporting import projection_detail, performance_summary, matched_projections
-from weekly_reviews import football_penalties, weekly_reviews
+from weekly_reviews import football_penalties, weekly_reviews, factor_evaluation
+from decision_factors import unpack
 
 
 SPORTS = ("MLB", "NFL", "NBA", "CBB", "CFB", "WNBA", "NHL", "MLS")
@@ -113,8 +114,14 @@ def base_row(sport, saved, track="Baseline", version=None):
         "Game Status": saved.get("status"),
         "Factors": saved.get("agent_notes") or saved.get("key_factors"),
         "Snapshot Context": json.dumps({
-            key: saved.get(key) for key in ("rest_edge", "away_prior_games", "home_prior_games", "pregame_analysis", "weather_context")
-            if saved.get(key) is not None}, default=str),
+            **{key: saved.get(key) for key in ("rest_edge", "away_prior_games", "home_prior_games", "pregame_analysis", "weather_context")
+               if saved.get(key) is not None},
+            **({"decision_factors": unpack(saved.get("decision_factors")) or
+                unpack(saved.get("card_context")).get("Decision Factors"),
+                "half_factors": unpack(saved.get("first_half_factors"))}
+               if track == "Baseline" and (saved.get("decision_factors") or saved.get("first_half_factors")
+                                            or saved.get("card_context")) else {})
+        }, default=str),
     }
 
 
@@ -444,7 +451,11 @@ def build_bundle(records, health, report_date, kind, now):
         overview = summary(window)
         files[f"{label}_summary.csv"] = csv_text(overview)
         if kind == "Weekly":
-            detail = projection_detail(window)
+            detail = projection_detail(window, include_sources=label == "period")
+            if label == "period":
+                factors = factor_evaluation(detail)
+                files["decision_factors.csv"] = csv_text(factors)
+                detail = detail.drop(columns=["Snapshot Context", "Factors"])
             paired = matched_projections(detail)
             performance = performance_summary(detail)
             challenge = performance_summary(paired)
@@ -487,7 +498,7 @@ Coverage warnings concern stored history, not proof of a missing scheduled game.
     if kind == "Weekly":
         penalties = football_penalties(primary)
         files["football_penalties.csv"] = csv_text(penalties)
-        reviews = weekly_reviews(start, end, windows, period_detail, health, penalties)
+        reviews = weekly_reviews(start, end, windows, period_detail, health, penalties, factors)
         files.update(reviews)
         files["review.md"] += WEEKLY_GUIDE + "\n\n" + "\n\n".join(reviews.values())
     else:

@@ -1122,6 +1122,26 @@ div[data-testid="stExpander"] td {
 div[data-testid="stExpander"] tbody tr:nth-child(even) td {
     background: #162033;
 }
+div[data-testid="stExpander"] table.decision-factors {
+    width: 100%;
+    table-layout: fixed;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+div[data-testid="stExpander"] table.decision-factors :is(td, th) {
+    padding: 7px 4px;
+    overflow-wrap: anywhere;
+    text-align: center;
+}
+div[data-testid="stExpander"] table.decision-factors :is(td, th):first-child {
+    width: 43%;
+    text-align: left;
+}
+div[data-testid="stExpander"] table.decision-factors td.preferred {
+    background: #14532d !important;
+    color: #f0fdf4 !important;
+    font-weight: 700;
+}
 
 div[data-testid="stDownloadButton"] {
     width: 100%;
@@ -4661,6 +4681,7 @@ def render_nfl_analysis(row, historical=False):
             """)
         if not schedule_only:
             render_nfl_weather(row)
+            render_nfl_analysis_sections(row, include_availability=False)
             availability = next(
                 section for section in nfl_analysis_sections(row)
                 if section["section"] == "Player Availability"
@@ -4736,7 +4757,6 @@ def render_nfl_analysis(row, historical=False):
 
 
 def render_qb1_details(row):
-    render_nfl_analysis_sections(row, include_availability=False)
     st.markdown("### First Half Watch")
     half_version = row.get("First Half Version")
     half_margin = row.get("First Half Margin")
@@ -5048,8 +5068,10 @@ def cfb_availability_notice(row):
 
 
 def render_cfb_analysis(row):
+    from decision_factor_ui import render_matchup_edges
     with st.expander("Team & Matchup", expanded=False):
         render_nfl_pregame_comparison(row)
+        render_matchup_edges(row)
         st.markdown("### Player Availability")
         if row.get("Game Scope") == "Bowl":
             st.caption("Bowl roster availability unverified: opt-outs, transfers and coaching changes.")
@@ -5060,6 +5082,7 @@ def render_cfb_analysis(row):
 
 
 def render_nba_analysis(row):
+    from decision_factor_ui import render_matchup_edges
     sport = row.get("Sport", "NBA")
     with st.expander("Team & Matchup", expanded=False):
         st.markdown("### Team History & Rest")
@@ -5074,6 +5097,7 @@ def render_nba_analysis(row):
             if not row.get(f"{side} Last 5 Results"):
                 st.caption(f"{row[side]}: no recent completed games available.")
         st.html(render_last_five_results(row))
+        render_matchup_edges(row)
 
     render_projection_analysis(row, sport)
 
@@ -5536,6 +5560,8 @@ def nfl_slate_from_history(rows):
                 "Actual Total": row.get("actual_total"),
                 "Predicted Winner": row.get("predicted_winner"),
                 "Pregame Analysis": row.get("pregame_analysis"),
+                "Decision Factors": row.get("decision_factors"),
+                "First Half Factors": row.get("first_half_factors"),
                 "Weather Context": row.get("weather_context"),
                 "Model Signal": row.get("model_signal") or "Pass",
                 "Edge Score": row.get("edge_score") or 0,
@@ -8477,11 +8503,13 @@ def render_nfl_maturity(row, matches):
 
 def render_sport_market_comparison(row, sport, track=None):
     if track == "Baseline" and row.get("Snapshot Status") != "Schedule Only":
+        from decision_factor_ui import render_baseline
         st.caption(f"{MODEL_NAMES[sport]} | Model version: {row.get('Model Version') or MODEL_BASELINES[sport]}")
         margin = pd.to_numeric(row.get("Model Margin"), errors="coerce")
         if pd.notna(margin):
             winner = row.get("Home") if margin > 0 else row.get("Away")
             st.markdown(f"**Projected winner:** {winner if margin else 'Even'}")
+        render_baseline(row)
     if sport == "CFB" and track != "Challenger":
         render_cfb_market_comparison(row)
         if track == "Baseline":
@@ -8711,6 +8739,8 @@ def cfb_slate_from_history(rows):
                 "Away Rank": base.get("away_rank"),
                 "Home Rank": base.get("home_rank"),
                 "Pregame Analysis": base.get("pregame_analysis"),
+                "Decision Factors": {"Game": full_game.get("decision_factors"),
+                                     "Total": scoring.get("decision_factors")},
                 "Away Score": base.get("away_score"),
                 "Home Score": base.get("home_score"),
                 "Away First Half": base.get("away_first_half"),

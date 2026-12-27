@@ -80,6 +80,8 @@ def attach_challenger(slate, games, target_date):
             "training_games": len(history), "ridge": RIDGE,
             "observed_margin_limit": MARGIN_LIMIT, "home_court": court,
             "rest_days_capped": rest, "rest_weight": REST_WEIGHT,
+            "rating_gap": ratings.get(home, 0.0) - ratings.get(away, 0.0),
+            "rest_adjustment": rest * REST_WEIGHT,
             "away_rating": ratings.get(away, 0.0), "home_rating": ratings.get(home, 0.0),
             "away_games": counts[away], "home_games": counts[home],
             "away_opponents": len(opponents.get(away, ())),

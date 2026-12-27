@@ -139,7 +139,7 @@ class ChallengerFeatureTests(unittest.TestCase):
         self.assertEqual(rows[0]["source"], FEATURE_SOURCE)
         self.assertEqual(rows[0]["feature_version"], FEATURE_VERSION)
         restored = feature_rows_to_frame(rows).iloc[0]
-        for feature in CORE_FEATURES:
+        for feature in (*CORE_FEATURES, "away_net_epa", "home_qb_epa", "away_sacks_allowed", "home_sacks_forced"):
             self.assertAlmostEqual(restored[feature], frame.iloc[0][feature])
         result = evaluate_challenger({"Home": "HME", "Away": "AWY"}, restored.to_dict())
         self.assertEqual(restored["away_opponents"], 1)

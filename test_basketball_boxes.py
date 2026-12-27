@@ -94,6 +94,9 @@ class BasketballTests(unittest.TestCase):
             p = boxes.forecast(row, fit, sport, "2026-11-01")
             self.assertEqual(p["Challenger Model Version"], boxes.SPREAD)
             self.assertEqual(p["Challenger Total Version"], boxes.TOTAL)
+            calc = json.loads(p["Challenger Calculation"])
+            self.assertAlmostEqual(sum(calc["game_effects"].values()), p["Challenger Model Margin"], delta=.005001)
+            self.assertAlmostEqual(sum(calc["total_effects"].values()), p["Challenger Total Projection"], delta=.005001)
             self.assertEqual(p, boxes.forecast({**row, "Market Line": 99, "Model Margin": -50},
                                                fit, sport, "2026-11-01"))
             self.assertFalse(boxes.forecast(row, boxes.ratings(history.head(), cached, sport),

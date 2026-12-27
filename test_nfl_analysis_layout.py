@@ -76,11 +76,11 @@ class NFLAnalysisLayoutTests(unittest.TestCase):
         self.assertTrue(all(not e.proto.expanded for e in app.expander))
         team, model = app.expander[1], app.expander[2]
         for heading in ("Pregame Team Comparison", "Last 5 Game Results", "Venue",
-                        "Test Stadium", "Pregame Weather", "Player Availability"):
+                        "Test Stadium", "Pregame Weather", "Player Availability", "Edge Breakdown"):
             self.assertIn(heading, markdown(team))
             self.assertNotIn(heading, markdown(model))
         for heading in ("Model vs Market", "Schedule & Readiness", "Feature Snapshot",
-                        "Edge Breakdown", "First Half Watch",
+                        "First Half Watch",
                         "Baseline Model Detail"):
             self.assertIn(heading, markdown(model))
             self.assertNotIn(heading, markdown(team))
