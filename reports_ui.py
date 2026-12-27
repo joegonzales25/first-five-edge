@@ -9,6 +9,7 @@ import nfl_scope
 
 from daily_reports import ET, SPORTS, bundle_zip, load_archive, load_archives, collect_sport, csv_text
 from projection_reporting import projection_detail, matched_projections, performance_summary
+from projection_reporting import SPORTS as REVIEW_SPORTS
 
 
 @st.cache_data(ttl=300, max_entries=5)
@@ -145,6 +146,17 @@ def render_reports():
                 st.info("No tracked records in this period.")
             if kind == "Weekly" and "period_model_performance.csv" in bundle["files"]:
                 st.markdown("#### Weekly Review")
+                if "executive_summary.md" in bundle["files"] and (sport == "All" or sport in REVIEW_SPORTS):
+                    if selection == "All":
+                        for league in REVIEW_SPORTS if sport == "All" else (sport,):
+                            with st.expander(f"{league} weekly review"):
+                                st.markdown(bundle["files"][f"review_{league.lower()}.md"])
+                        if sport == "All":
+                            with st.expander("Consolidated Executive Summary"):
+                                st.markdown(bundle["files"]["executive_summary.md"])
+                    else:
+                        st.caption("Written weekly reviews cover all game scopes.")
+                    st.markdown("#### Report tables")
                 window = st.selectbox("Review Window", ["Completed week", "Rolling 30", "Season"])
                 prefix = {"Completed week": "period", "Rolling 30": "rolling_30", "Season": "season"}[window]
                 for title in ("Model Performance", "Model vs Market", "Model vs Challenger"):

@@ -32,6 +32,11 @@ reports_ui.render_reports()
         self.assertFalse(app.exception)
         self.assertEqual([tab.label for tab in app.tabs], ["Daily", "Weekly"])
         self.assertEqual(len(app.get("download_button")), 7)
+        reviews = [f"{sport} weekly review" for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA")]
+        reviews.append("Consolidated Executive Summary")
+        self.assertEqual([e.label for e in app.expander if e.label in reviews], reviews)
+        app.selectbox(key="sport-Weekly").select("NFL").run()
+        self.assertEqual([e.label for e in app.expander if e.label in reviews], ["NFL weekly review"])
         for name in ("Model Performance", "Model vs Market", "Model vs Challenger"):
             self.assertIn(name, [item.label for item in app.expander])
         app.selectbox(key="sport-Daily").select("NFL").run()

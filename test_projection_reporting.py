@@ -78,3 +78,18 @@ with patch.object(reports_ui, "stored_projections", return_value=reports_ui.proj
             self.assertFalse(app.exception)
             self.assertEqual(app.dataframe[0].value.iloc[0]["Sport"], sport)
             self.assertGreaterEqual(len(app.get("download_button")), 2)
+
+    def test_weekly_notes_use_matching_games_and_flag_unavailable_sports(self):
+        rows = model_rows("NFL", saved(challenger_status="Tracked", challenger_model_version="v2",
+                                        challenger_model_margin=2))
+        health = [{"Sport": "NBA", "Read Status": "Unavailable (Timeout)"}]
+        files = build_bundle([*rows, record()], health, "2026-12-28", "Weekly", NOW)["files"]
+        review = files["review_nfl.md"]
+        self.assertIn("H 0-1 (0.0%)", review)
+        self.assertIn("Challenger MAE was 2.00 points lower", review)
+        self.assertIn("Spread: 0-1 (0.0%)", review)
+        self.assertIn("History unavailable", files["review_nba.md"])
+        self.assertIn("No graded projections", files["review_wnba.md"])
+        self.assertTrue(files["review.md"].endswith(files["executive_summary.md"]))
+        self.assertIn("vs market (Spread): 0-1", files["executive_summary.md"])
+        self.assertNotIn("executive_summary.md", build_bundle([], [], "2026-12-28", "Daily", NOW)["files"])

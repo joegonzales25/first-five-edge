@@ -20,6 +20,7 @@ from model_info import MODEL_NAMES
 from basketball_boxes import stored_maturity
 from performance_reporting import market_statistics
 from projection_reporting import projection_detail, performance_summary, matched_projections
+from weekly_reviews import weekly_reviews
 
 
 SPORTS = ("MLB", "NFL", "NBA", "CBB", "CFB", "WNBA", "NHL", "MLS")
@@ -438,18 +439,23 @@ def build_bundle(records, health, report_date, kind, now):
     files = {"combined.csv": csv_text(primary), "collection_health.csv": csv_text(pd.DataFrame(health))}
     if kind == "Weekly":
         files["turso_usage.csv"] = csv_text(usage_report())
+        windows = {}
     for label, window in (("period", primary), ("rolling_30", thirty), ("season", season_frame)):
         overview = summary(window)
         files[f"{label}_summary.csv"] = csv_text(overview)
         if kind == "Weekly":
             detail = projection_detail(window)
             paired = matched_projections(detail)
-            files[f"{label}_model_performance.csv"] = csv_text(performance_summary(detail))
-            files[f"{label}_model_vs_challenger.csv"] = csv_text(performance_summary(paired))
+            performance = performance_summary(detail)
+            challenge = performance_summary(paired)
+            files[f"{label}_model_performance.csv"] = csv_text(performance)
+            files[f"{label}_model_vs_challenger.csv"] = csv_text(challenge)
             market = (overview.loc[overview["Evaluation Basis"].eq("Market comparison")]
                       if not overview.empty else pd.DataFrame(columns=["Sport", "Evaluation Basis", "Market"]))
             files[f"{label}_model_vs_market.csv"] = csv_text(market)
+            windows[label] = performance, market, challenge
             if label == "period":
+                period_detail = detail
                 files["projection_detail.csv"] = csv_text(detail)
                 files["matched_projection_detail.csv"] = csv_text(paired)
         teams = window.loc[window["Picked Team"].notna() & ~window["Picked Team"].isin(["Pass", "No Edge"])]
@@ -477,8 +483,13 @@ Model-result grading, market grading, and projection-only evaluation are separat
 
 Coverage warnings concern stored history, not proof of a missing scheduled game. Manual sports, stale snapshots, absent run telemetry and unavailable reads need investigation. A successful job alone does not prove complete slate coverage. Reports never fetch retrospective odds or change models.
 
-## Review
-{WEEKLY_GUIDE if kind == "Weekly" else ""}
+"""
+    if kind == "Weekly":
+        reviews = weekly_reviews(start, end, windows, period_detail, health)
+        files.update(reviews)
+        files["review.md"] += WEEKLY_GUIDE + "\n\n" + "\n\n".join(reviews.values())
+    else:
+        files["review.md"] += """## Review
 - BLUF
 - Insights
 - Picks per team: record and percentage

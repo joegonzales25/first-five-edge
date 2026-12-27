@@ -10,7 +10,7 @@ MLB; the deployed app and workflows must use the same Turso database.
 GitHub Actions also keeps a backup under **Daily Model Monitoring > completed
 run > Artifacts** for 90 days. The scheduled job runs at 14:00 UTC daily
 (9 AM EST / 10 AM EDT). Run workflow manually for the first archive or an
-updated same-day report. This generates reports, not AI recommendations.
+updated same-day report. Weekly notes use fixed rules, not AI recommendations.
 Attach the ZIP or combined CSV here for analysis.
 
 ## Contents
@@ -47,8 +47,14 @@ the underlying period records. Older archives retain their original contents.
 - Collection health: stored games with quotes, unverified histories, stale
   timestamps, duplicate identities, overdue pending results, and latest
   recorded workflow outcome/link.
-- A review template with the agreed BLUF, insights, team records, overall
-  results, trends, and recommendations format.
+- Weekly `review.md` contains NFL, NBA, CBB, CFB and WNBA reviews, followed by
+  a consolidated executive summary. The package also includes separate
+  `review_<sport>.md` files and `executive_summary.md`. In Reports > Weekly
+  choose All for the sequence or one sport for its review. Written reviews
+  use the completed week across all game scopes; filters apply to the tables.
+  Executive highlights use the largest game, baseline market and matched
+  cohorts within each sport. Team records measure margin attainment, not
+  outright wins. Recommendations flag follow-up checks, never change models.
 
 Stored factor notes and available snapshot context are exported separately;
 context such as weather is not necessarily a prediction input.
