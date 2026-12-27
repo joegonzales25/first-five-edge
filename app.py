@@ -1064,6 +1064,14 @@ div[data-testid="stExpander"] div[data-testid="stExpanderDetails"] {
     padding: 20px 24px 24px;
 }
 
+div[data-testid="stExpander"] div[data-testid="stExpanderDetails"]:has(div[data-testid="stExpander"]) {
+    padding-left: 8px;
+}
+
+div[data-testid="stExpanderDetails"] div[data-testid="stExpander"] > details {
+    border-left-width: 3px;
+}
+
 div[data-testid="stExpander"] div[data-testid="stMarkdownContainer"] h3 {
     color: #ffffff;
     border-left: 5px solid #0ea5e9;
