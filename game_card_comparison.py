@@ -86,7 +86,7 @@ def card_score_line(row, away, home):
     if state != "Final":
         return ""
     away_score, home_score = result_score(row.get("Away Score")), result_score(row.get("Home Score"))
-    text = (f"Final: {away} {away_score}, {home} {home_score}"
+    text = (f"Final: {away} {away_score}, {home} {home_score} | Total: {away_score + home_score}"
             if away_score is not None and home_score is not None else "Final score unavailable")
     return f'<div class="comparison-score">{escape(text)}</div>'
 
@@ -134,6 +134,50 @@ def market_cell_result(row, context, quote, market, projection, away, home):
     return {"selection": selection, "result": result}
 
 
+def projection_cell_result(row, context, period, target, away, home):
+    """Compare a locked prediction with the result, independent of sportsbook lines."""
+    if target is None or row.get("Snapshot Status") in {"Schedule Only", "Not Tracked"}:
+        return None
+    snapshot = context.get("_snapshot") or {}
+    if snapshot.get("snapshot_status", row.get("Snapshot Status")) != "Locked":
+        return None
+    # Captured forecasts and quote-free Challenger records carry different timestamps.
+    if "captured_at" in context or "prediction_as_of" in context:
+        kickoff = snapshot.get("scheduled_kickoff") or row.get("Scheduled Kickoff") or row.get("Sort Date")
+        captured = context.get("captured_at", context.get("prediction_as_of"))
+        if not valid_context({**context, "captured_at": captured}, kickoff, datetime.now(timezone.utc)):
+            return None
+
+    state = game_result_state(row.get("Status"))
+    if period == "Half":
+        if state != "Final" and not (state == "In Progress" and
+                                     row.get("First Half Result") in {"Correct", "Missed", "Push"}):
+            return None
+        field = "First Half"
+    else:
+        if state != "Final":
+            return None
+        field = "Score"
+    away_score = result_score(row.get(f"Away {field}"))
+    home_score = result_score(row.get(f"Home {field}"))
+    if away_score is None or home_score is None:
+        return None
+
+    # Grade the same precision displayed on the card. A positive margin favors home.
+    target = float(points(target))
+    if period == "Total":
+        if target <= 0:
+            return None
+        actual = away_score + home_score
+        selection = f"Total at least {points(target)}"
+    else:
+        if target == 0:
+            return None
+        actual = home_score - away_score if target > 0 else away_score - home_score
+        selection = f"{home if target > 0 else away} by at least {points(abs(target))}"
+    return {"selection": selection, "result": "Win" if actual >= abs(target) else "Loss"}
+
+
 def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDGE_ROW):
     contexts = contexts or {}
     baseline = decode_context(contexts.get("Baseline"))
@@ -175,7 +219,7 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
             return "&mdash;"
         if value == 0:
             return "Even"
-        return f"{escape(home if value > 0 else away)}<br>by {points(abs(value))}"
+        return f"{escape(home if value > 0 else away)}<br>-{points(abs(value))}"
 
     def line(team, value):
         return f"{escape(team)}<br>{value:+g}" if value != 0 else f"{escape(team)}<br>PK"
@@ -189,8 +233,6 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
                        total_quotes[0] if total_quotes else {})
     if not quote:
         quote = total_quote
-    challenger_quote = next((q for q in challenger.get("quotes", [])
-                             if isinstance(q, dict) and q.get("book") == quote.get("book")), {})
     spread = number(quote.get("home_spread"))
     market_total = number(quote.get("total"))
     market_total = market_total if market_total is not None and market_total > 0 else None
@@ -238,13 +280,13 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
     grade_text = f" ({escape(grade)})" if isinstance(grade, str) and grade in {"A+", "A", "B", "C"} else ""
     winner = "&mdash;" if margin is None else "Even" if margin == 0 else escape(home if margin > 0 else away)
     body = ""
-    grading = {}
-    for label, context, saved_quote, values in (
-            (model_name, baseline, quote, (margin, half, total)),
-            ("Challenger", challenger, challenger_quote, (challenger_margin, None, challenger_total))):
-        for index, (market, value) in enumerate(zip(("Game", "Half", "Total"), values)):
-            grading[label, index] = market_cell_result(row, context, saved_quote, market, value, away, home)
-    grading["Challenger", 2] = market_cell_result(row, total_challenger, total_quote, "Total", challenger_total, away, home)
+    grading = {
+        (model_name, 0): projection_cell_result(row, baseline, "Game", margin, away, home),
+        (model_name, 1): projection_cell_result(row, {}, "Half", half, away, home),
+        (model_name, 2): projection_cell_result(row, baseline, "Total", total, away, home),
+        ("Challenger", 0): projection_cell_result(row, challenger, "Game", challenger_margin, away, home),
+        ("Challenger", 2): projection_cell_result(row, total_challenger, "Total", challenger_total, away, home),
+    }
     for label, *values in cells:
         display_label = label
         if label == "Challenger":
@@ -274,4 +316,4 @@ def render_comparison_table(row, sport, contexts=None, show_edge=SHOW_MARKET_EDG
 <colgroup><col style="width:28%"><col style="width:24%"><col style="width:24%"><col style="width:24%"></colgroup>
 <thead><tr><th scope="col"></th><th scope="col" title="Full-game spread">Game</th><th scope="col" title="First-half spread">Half</th><th scope="col" title="Full-game total">Total</th></tr></thead>
 <tbody>{body}</tbody></table>{source}{maturity_note}
-<div class="comparison-note">Projection comparison only; not a calibrated betting edge.</div></div>'''
+<div class="comparison-note">Green: projection met or exceeded. Red: fell short.</div></div>'''

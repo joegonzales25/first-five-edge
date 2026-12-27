@@ -123,7 +123,7 @@ class TotalStorageTests(unittest.TestCase):
         contexts = {("Challenger Total" if r["track_version"] == VERSION else "Challenger"):
                     decode_context(r["market_context"]) for r in records}
         html = render_comparison_table(self.prediction, "CFB", contexts)
-        self.assertIn("by 2<br>(B)", html)
+        self.assertIn("-2<br>(B)", html)
         self.assertIn("148", html)
 
     def setUp(self):
@@ -253,8 +253,8 @@ class TotalStorageTests(unittest.TestCase):
         context["_snapshot"] = {"snapshot_status": "Locked", "scheduled_kickoff": self.prediction["Scheduled Kickoff"]}
         html = render_comparison_table({**self.prediction, "Status": "Final", "Away Score": 80, "Home Score": 70},
                                       "WNBA", {"Challenger Total": context})
-        self.assertIn("Over 145 &middot; Win", html)
-        self.assertNotIn("by 148", html)
+        self.assertIn("Total at least 148 &middot; Win", html)
+        self.assertNotIn("<br>-148", html)
 
 
 if __name__ == "__main__":

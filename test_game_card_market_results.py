@@ -57,19 +57,19 @@ class MarketCellResultsTests(unittest.TestCase):
                 html = render_comparison_table(ROW, sport, {"Baseline": CONTEXT})
                 parser = Cells()
                 parser.feed(html)
-                self.assertEqual([cell["text"] for cell in parser.cells], ["BUF by 1.55", "46.89"])
+                self.assertEqual([cell["text"] for cell in parser.cells], ["BUF -1.55", *(["BUF -3"] if sport == "NFL" else []), "46.89"])
                 self.assertTrue(all(cell["attrs"]["title"] and cell["attrs"]["aria-label"] for cell in parser.cells))
                 self.assertNotIn("comparison-cell-result", html)
-                self.assertIn("DEN +3: Win", parser.cells[0]["attrs"]["aria-label"])
+                self.assertIn("BUF by at least 1.55: Win", parser.cells[0]["attrs"]["aria-label"])
 
-    def test_cover_not_outright_winner_and_separate_challenger(self):
+    def test_independent_targets_for_baseline_and_challenger(self):
         challenger = {**deepcopy(CONTEXT), "model_margin": -5.4, "projected_total": None}
         html = render_comparison_table(ROW, "NFL", {"Baseline": CONTEXT, "Challenger": challenger})
-        self.assertIn('data-result="Win">BUF<br>by 1.55', html)
-        self.assertIn("DEN +3 &middot; Win", html)
-        self.assertIn('data-result="Loss">BUF<br>by 5.4', html)
-        self.assertIn("BUF -3 &middot; Loss", html)
-        self.assertIn("Under 53.5 &middot; Win", html)
+        self.assertIn('data-result="Win">BUF<br>-1.55', html)
+        self.assertIn("BUF by at least 1.55 &middot; Win", html)
+        self.assertIn('data-result="Loss">BUF<br>-5.4', html)
+        self.assertIn("BUF by at least 5.4 &middot; Loss", html)
+        self.assertIn("Total at least 46.89 &middot; Loss", html)
         market = re.search(r'aria-label="Market".*?</tr>', html).group()
         self.assertNotIn("data-result", market)
 
@@ -80,7 +80,7 @@ class MarketCellResultsTests(unittest.TestCase):
                 self.assertIn("Final: BUF 20, DEN 18", html)
                 self.assertLess(html.index("Projected Winner:"), html.index("Final: BUF"))
                 self.assertLess(html.index("Final: BUF"), html.index("<table"))
-                self.assertIn("DEN +3 &middot; Win", html)
+                self.assertIn("BUF by at least 1.55 &middot; Win", html)
 
     def test_final_score_abbreviates_nba_teams(self):
         html = render_comparison_table({**ROW, "Away": "Philadelphia 76ers", "Home": "Los Angeles Lakers"}, "NBA")
@@ -102,7 +102,7 @@ class MarketCellResultsTests(unittest.TestCase):
     def test_invalid_scores_remain_ungraded(self):
         for value in (None, float("nan"), float("inf"), -1, 1.5, True):
             with self.subTest(value=value):
-                row = {**ROW, "Away Score": value}
+                row = {**ROW, "Away Score": value, "Away First Half": None}
                 html = render_comparison_table(row, "NFL", {"Baseline": CONTEXT})
                 self.assertIn("Final score unavailable", html)
                 self.assertNotIn("data-result", html)
@@ -110,11 +110,32 @@ class MarketCellResultsTests(unittest.TestCase):
     def test_valid_zero_score_is_shown(self):
         self.assertIn("Final: BUF 0, DEN 18", card_score_line({**ROW, "Away Score": 0}, "BUF", "DEN"))
 
-    def test_push_is_neutral_and_labeled(self):
+    def test_market_push_does_not_override_projection_hit(self):
         html = render_comparison_table({**ROW, "Away Score": 21}, "NFL", {"Baseline": CONTEXT})
-        self.assertIn("DEN +3 &middot; Push", html)
-        self.assertIn('class="comparison-result-push"', html)
-        self.assertNotIn('comparison-result-win">BUF<br>by 1.55', html)
+        self.assertIn('data-result="Win">BUF<br>-1.55', html)
+        self.assertNotIn("comparison-result-push", html)
+
+    def test_each_model_has_its_own_target_across_sports(self):
+        row = {**ROW, "Game": "ILL @ UNC", "Away": "ILL", "Home": "UNC",
+               "Away Score": 22, "Home Score": 27, "Model Margin": 1.18, "Projected Total": 48.94}
+        for sport in ("NFL", "NBA", "CBB", "CFB", "WNBA"):
+            for quotes in ([], [{"book": "DraftKings", "home_spread": -8.5, "total": 45.5}],
+                           [{"book": "DraftKings", "home_spread": -1, "total": 55.5}]):
+                with self.subTest(sport=sport, quotes=quotes):
+                    contexts = {
+                        "Baseline": {**CONTEXT, "model_margin": 1.18, "projected_total": 48.94, "quotes": quotes},
+                        "Challenger Total": {**CONTEXT, "projected_total": 50.14, "quotes": quotes},
+                    }
+                    html = render_comparison_table(row, sport, contexts)
+                    self.assertIn("Final: ILL 22, UNC 27 | Total: 49", html)
+                    self.assertIn('data-result="Win">UNC<br>-1.18', html)
+                    self.assertIn('data-result="Win">48.94', html)
+                    self.assertIn('data-result="Loss">50.14', html)
+        short = render_comparison_table({**row, "Home Score": 23}, "CFB")
+        self.assertIn('data-result="Loss">UNC<br>-1.18', short)
+        exact = render_comparison_table({**row, "Model Margin": 5, "Projected Total": 49}, "CFB")
+        self.assertIn('data-result="Win">UNC<br>-5', exact)
+        self.assertIn('data-result="Win">49', exact)
 
     def test_spread_loss_and_pickem(self):
         self.assertEqual(grade({**ROW, "Away Score": 28})["result"], "Loss")
@@ -148,25 +169,25 @@ class MarketCellResultsTests(unittest.TestCase):
                                           "scheduled_kickoff": ROW["Scheduled Kickoff"]}}
         self.assertEqual(grade({**ROW, "Snapshot Status": None, "Scheduled Kickoff": None}, context)["result"], "Win")
 
-    def test_challenger_uses_its_own_line_and_no_diagnostic_total(self):
+    def test_challenger_uses_its_own_target_and_no_diagnostic_total(self):
         challenger = {**deepcopy(CONTEXT), "model_margin": -0.5, "projected_total": None}
         challenger["quotes"][0]["home_spread"] = 1
         html = render_comparison_table({**ROW, "Challenger Projected Total": 99}, "NFL", {
             "Baseline": CONTEXT, "Challenger": challenger})
-        self.assertIn("DEN +3 &middot; Win", html)
-        self.assertIn("DEN +1 &middot; Loss", html)
+        self.assertIn("BUF by at least 1.55 &middot; Win", html)
+        self.assertIn("BUF by at least 0.5 &middot; Win", html)
         self.assertNotIn(">99<", html)
 
     def test_challenger_total_requires_its_own_frozen_projection(self):
         challenger = {**CONTEXT, "model_margin": -5.4, "projected_total": 60}
         html = render_comparison_table(ROW, "CBB", {"Baseline": CONTEXT, "Challenger": challenger})
         self.assertIn('data-result="Loss">60</td>', html)
-        self.assertIn("Over 53.5 &middot; Loss", html)
+        self.assertIn("Total at least 60 &middot; Loss", html)
 
-    def test_missing_first_half_market_stays_neutral(self):
+    def test_half_target_graded_even_without_market(self):
         self.assertIsNone(grade(market="Half", projection=-3))
         html = render_comparison_table(ROW, "NFL", {"Baseline": CONTEXT})
-        self.assertIn("<td>BUF<br>by 3</td>", html)
+        self.assertIn('data-result="Win">BUF<br>-3</td>', html)
 
     def test_half_uses_halftime_scores_not_final_scores(self):
         context = deepcopy(CONTEXT)
@@ -178,17 +199,21 @@ class MarketCellResultsTests(unittest.TestCase):
         self.assertEqual(grade({**live, "First Half Result": "Correct"}, context,
                                market="Half", projection=-3)["result"], "Win")
 
-    def test_no_quotes_means_no_shading_even_with_final_scores(self):
+    def test_quote_free_grading_requires_locked_projections(self):
         html = render_comparison_table(ROW, "WNBA")
-        self.assertIn("Final: BUF 20, DEN 18", html)
-        self.assertNotIn("data-result", html)
+        self.assertEqual(html.count("data-result"), 2)
+        for status in ("Pregame", "Not Tracked", "Schedule Only"):
+            html = render_comparison_table({**ROW, "Snapshot Status": status}, "WNBA")
+            self.assertNotIn("data-result", html)
+        late = {**CONTEXT, "captured_at": "2026-11-21T19:00:00+00:00"}
+        self.assertNotIn("data-result", render_comparison_table(ROW, "WNBA", {"Baseline": late}))
 
     def test_snapshot_final_score_fallback_is_used_consistently(self):
         context = {**CONTEXT, "_snapshot": {"snapshot_status": "Locked", "status": "Final",
                    "scheduled_kickoff": ROW["Scheduled Kickoff"], "away_score": 20, "home_score": 18}}
         html = render_comparison_table({**ROW, "Away Score": None, "Home Score": None}, "NFL", {"Baseline": context})
         self.assertIn("Final: BUF 20, DEN 18", html)
-        self.assertIn("DEN +3 &middot; Win", html)
+        self.assertIn("BUF by at least 1.55 &middot; Win", html)
 
     def test_grading_matches_existing_forward_report_rules(self):
         outcomes = {"Cover": "Win", "Miss": "Loss", "Push": "Push"}
@@ -226,10 +251,7 @@ class MarketCellResultsTests(unittest.TestCase):
                     row.update({"Snapshot Status": None, "Scheduled Kickoff": None})
                 html = adapter(row, sport)
                 self.assertIn("Final: BUF 20, DEN 18", html)
-                if sport == "WNBA":
-                    self.assertNotIn("data-result", html)
-                else:
-                    self.assertIn("DEN +3 &middot; Win", html)
+                self.assertIn("BUF by at least 1.55 &middot; Win", html)
         self.assertNotIn("_snapshot", CONTEXT)
 
     def test_market_panel_removal_preserves_other_sports(self):

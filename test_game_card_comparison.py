@@ -44,7 +44,7 @@ class ComparisonTests(unittest.TestCase):
     def test_market_and_model_are_separate_from_winner(self):
         html = render_comparison_table(ROW, "CFB", {"Baseline": CONTEXT}, show_edge=True)
         for text in ("Projected Winner: <strong>TENN</strong>", "IOWA<br>+4", "Over<br>36.5",
-                     "TENN<br>by 2.29", "Challenger", "Game</th>", "Half</th>", "Total</th>"):
+                     "TENN<br>-2.29", "Challenger", "Game</th>", "Half</th>", "Total</th>"):
             self.assertIn(text, html)
         self.assertNotIn("(C)", html)
 
@@ -57,7 +57,7 @@ class ComparisonTests(unittest.TestCase):
                 for label in ("Market", name, "Challenger"):
                     self.assertIn(f'aria-label="{label}"', html)
                 self.assertIn("Projected Winner:", html)
-                self.assertIn("by 2.29", html)
+                self.assertIn("-2.29", html)
                 self.assertNotIn("Over<br>36.5", html)
 
     def test_winner_grade_not_market_grade(self):
@@ -69,13 +69,13 @@ class ComparisonTests(unittest.TestCase):
         row = {**ROW, "First Half Margin": -1.5, "Challenger Status": "Tracked",
                "Challenger Model Margin": -3, "Challenger Projected Total": 90}
         nfl = render_comparison_table(row, "NFL")
-        self.assertIn("IOWA<br>by 1.5", nfl)
-        self.assertIn('</th><td>IOWA<br>by 3</td><td>&mdash;</td><td>&mdash;</td>', nfl)
-        self.assertNotIn("IOWA<br>by 1.5", render_comparison_table(row, "CFB"))
+        self.assertIn("IOWA<br>-1.5", nfl)
+        self.assertIn('</th><td>IOWA<br>-3</td><td>&mdash;</td><td>&mdash;</td>', nfl)
+        self.assertNotIn("IOWA<br>-1.5", render_comparison_table(row, "CFB"))
 
     def test_missing_is_not_zero(self):
         html = render_comparison_table({"Game": "BUF @ LA"}, "NFL")
-        self.assertNotIn("by 0", html)
+        self.assertNotIn("-0", html)
         self.assertIn("Projected Winner: <strong>&mdash;</strong>", html)
 
     def test_zero_is_valid_and_equal_projection_has_no_edge(self):
@@ -87,12 +87,12 @@ class ComparisonTests(unittest.TestCase):
 
     def test_schedule_only_hides_all_projections(self):
         html = render_comparison_table({**ROW, "Snapshot Status": "Schedule Only"}, "NFL", {"Baseline": CONTEXT})
-        self.assertNotIn("by 2.29", html)
+        self.assertNotIn("-2.29", html)
         self.assertNotIn("Over<br>", html)
 
     def test_snapshot_projection_is_used_consistently(self):
         html = render_comparison_table({**ROW, "Model Margin": 20}, "NFL", {"Baseline": CONTEXT}, show_edge=True)
-        self.assertIn("by 2.29", html)
+        self.assertIn("-2.29", html)
         self.assertIn("IOWA<br>+4", html)
         self.assertNotIn("(C)", html)
 
@@ -105,7 +105,7 @@ class ComparisonTests(unittest.TestCase):
     def test_cbb_stored_challenger(self):
         html = render_comparison_table({**ROW, "Stored Challenger": {
             "challenger_status": "Tracked", "challenger_model_margin": -5}}, "CBB")
-        self.assertIn("IOWA<br>by 5", html)
+        self.assertIn("IOWA<br>-5", html)
 
     def test_escape_untrusted_team_and_book(self):
         html = render_comparison_table({**ROW, "Home Abbreviation": "<img>"}, "CFB", {
