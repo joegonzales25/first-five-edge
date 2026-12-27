@@ -156,6 +156,18 @@ def render_reports():
                                 st.markdown(bundle["files"]["executive_summary.md"])
                     else:
                         st.caption("Written weekly reviews cover all game scopes.")
+                    if sport in ("All", "NFL", "CFB") and "football_penalties.csv" in bundle["files"]:
+                        penalties = pd.read_csv(io.StringIO(bundle["files"]["football_penalties.csv"]),
+                                                dtype=str, keep_default_na=False)
+                        if sport != "All":
+                            penalties = penalties.loc[penalties["Sport"].eq(sport)]
+                        if selection != "All":
+                            penalties = penalties.loc[penalties["Game Scope"].map(lambda value: matches(value, selection))]
+                        if not penalties.empty:
+                            with st.expander("Football penalties | Completed week"):
+                                st.dataframe(penalties, hide_index=True, width="stretch")
+                                st.download_button("Download Penalties CSV", penalties.to_csv(index=False),
+                                                   f"{sport}-{report_date}-penalties.csv", "text/csv", key="weekly-penalties")
                     st.markdown("#### Report tables")
                 window = st.selectbox("Review Window", ["Completed week", "Rolling 30", "Season"])
                 prefix = {"Completed week": "period", "Rolling 30": "rolling_30", "Season": "season"}[window]

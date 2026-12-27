@@ -4567,6 +4567,23 @@ def render_nfl_pregame_comparison(row):
             reference = league.get(key)
             lines.append(f"| {label} | {cell(teams.get(away, {}), key, reference)} | {cell(teams.get(home, {}), key, reference)} |")
         st.markdown("\n".join(lines))
+    st.markdown("#### Team Discipline")
+    profiles = [teams.get(team, {}).get("discipline") or {} for team in (away, home)]
+    if any(p.get("games") for p in profiles):
+        lines = [f"| Pregame | {away} | {home} |", "|---|---|---|"]
+        coverage = [f"{p['games']}/{p['eligible']}" if p else "N/A" for p in profiles]
+        lines.append("| Games covered | " + " | ".join(coverage) + " |")
+        for label, key in (("Penalties/game", "penalties"), ("Penalty yards/game", "yards"),
+                           ("Net penalties/game", "net_penalties"), ("Net yards/game", "net_yards"),
+                           ("Penalties/100 plays", "per_100"), ("Last 5 games covered", "last_games"),
+                           ("Last 5 penalties/game", "last_penalties"), ("Last 5 yards/game", "last_yards")):
+            values = [cell(p, key) if key != "last_games" else str(p.get(key, "N/A")) for p in profiles]
+            lines.append(f"| {label} | " + " | ".join(values) + " |")
+        st.markdown("\n".join(lines))
+        st.caption("Context only. Net = team minus opponent; negative means fewer. "
+                   "Rates use available games and combined offensive and defensive scrimmage plays.")
+    else:
+        st.caption("Penalty data unavailable for this snapshot.")
     st.markdown("### Last 5 Game Results")
     recent_row = {}
     for side, team in (("Away", away), ("Home", home)):

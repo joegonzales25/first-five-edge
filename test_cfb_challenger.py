@@ -16,12 +16,16 @@ class CfbSpreadTests(unittest.TestCase):
                                     away_team_id="1", home_team_id="2")
         self.slate = slate().assign(**{"Neutral Site": False, "Game Scope": "Bowl"})
 
-    def forecast(self):
+    def forecast(self, stats=None):
         before = attach_total_challenger(self.slate, self.games, "CFB")
-        with patch("cfb_pregame_analysis.load_game_stats", return_value={}):
+        with patch("cfb_pregame_analysis.load_game_stats", return_value=stats or {}):
             after = attach_pregame_analysis(before, "2026-11-01T16:00Z", self.games)
         self.assertEqual(before.iloc[0]["Challenger Total Projection"], after.iloc[0]["Challenger Total Projection"])
         return json.loads(after.iloc[0]["Challenger Total Calculation"]).get("spread")
+
+    def test_discipline_is_context_only(self):
+        self.assertEqual(self.forecast(), self.forecast({"1": {"penalties": 20, "penalty_yards": 160},
+                                                        "2": {"penalties": 0, "penalty_yards": 0}}))
 
     def test_forward_only_and_neutral_site(self):
         side = self.forecast()

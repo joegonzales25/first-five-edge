@@ -10,6 +10,7 @@ import tempfile
 
 import pandas as pd
 import requests
+from football_discipline import discipline, game_penalties
 
 from cfb_data import cfb_game_scope, fetch_espn_fbs_teams, fetch_espn_team_schedule_events, normalize_espn_games
 
@@ -44,7 +45,7 @@ def load_game_stats(game_id):
     if not game_id.isdigit():
         raise ValueError("Invalid ESPN game id")
     cache = Path(os.environ.get("CFB_STATS_CACHE", Path(tempfile.gettempdir()) / "cfb-team-stats"))
-    path = cache / f"{game_id}-v2.json"
+    path = cache / f"{game_id}-v3.json"
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -64,7 +65,9 @@ def load_game_stats(game_id):
     for team in box.get("teams") or []:
         values = {item.get("name"): item.get("displayValue") for item in team.get("statistics") or []}
         _, _, attempts = str(values.get("completionAttempts")).partition("/")
+        penalties, _, yards = str(values.get("totalPenaltiesYards")).partition("-")
         stats[str(team["team"]["id"])] = {
+            "penalties": number(penalties), "penalty_yards": number(yards),
             "attempts": number(attempts), "carries": number(values.get("rushingAttempts")),
             "turnovers": number(values.get("turnovers")), "sacks": sacks.get(str(team["team"]["id"])),
             "passing": number(values.get("netPassingYards")),
@@ -150,6 +153,7 @@ def build_analysis(games, stats, season, away, home, cutoff, target=None):
             own = box.get(str(game.get(side + "_team_id")), {})
             opponent = box.get(str(game.get(other + "_team_id")), {})
             records.append({
+                **game_penalties(own, opponent, nfl=False),
                 "own": own, "against": opponent, "rank": number(game.get(other + "_rank")),
                 "team": game[side + "_team"], "opponent": game[other + "_team"],
                 "fbs": game.get(side + "_classification") == "FBS",
@@ -166,7 +170,7 @@ def build_analysis(games, stats, season, away, home, cutoff, target=None):
     for team in (away, home):
         rows = [r for r in records if r["team"] == team]
         recent = sorted(rows, key=lambda r: r["kickoff"], reverse=True)[:5]
-        teams[team] = {**summarize(rows), "last_five": [
+        teams[team] = {**summarize(rows), "discipline": discipline(rows, recent), "last_five": [
             {k: v for k, v in r.items() if k not in ("own", "against", "rank")} for r in recent]}
         if scope in ("Bowl", "Conference Championship") or str(scope).startswith("CFP"):
             context = matchup(rows, records, participants, target)

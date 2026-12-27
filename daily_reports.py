@@ -20,7 +20,7 @@ from model_info import MODEL_NAMES
 from basketball_boxes import stored_maturity
 from performance_reporting import market_statistics
 from projection_reporting import projection_detail, performance_summary, matched_projections
-from weekly_reviews import weekly_reviews
+from weekly_reviews import football_penalties, weekly_reviews
 
 
 SPORTS = ("MLB", "NFL", "NBA", "CBB", "CFB", "WNBA", "NHL", "MLS")
@@ -485,7 +485,9 @@ Coverage warnings concern stored history, not proof of a missing scheduled game.
 
 """
     if kind == "Weekly":
-        reviews = weekly_reviews(start, end, windows, period_detail, health)
+        penalties = football_penalties(primary)
+        files["football_penalties.csv"] = csv_text(penalties)
+        reviews = weekly_reviews(start, end, windows, period_detail, health, penalties)
         files.update(reviews)
         files["review.md"] += WEEKLY_GUIDE + "\n\n" + "\n\n".join(reviews.values())
     else:

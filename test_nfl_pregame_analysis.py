@@ -38,6 +38,22 @@ class PregameAnalysisTests(unittest.TestCase):
         result = build_analysis(games, stats, 2026, "IND", "KC", "2026-09-20T12:00Z")
         self.assertEqual(result["teams"]["KC"]["games"], 4)
 
+    def test_discipline_coverage_and_rates(self):
+        games, stats = self.fixture()
+        stats = stats.assign(penalties=6, penalty_yards=50, attempts=20, carries=28, sacks_suffered=2)
+        stats.loc[0, ["penalties", "penalty_yards"]] = [0, 0]
+        stats.loc[2, "penalty_yards"] = None
+        stats.loc[5, "penalties"] = -1
+        slate = pd.DataFrame([{"Season": 2026, "Away": "IND", "Home": "KC", "Status": "Scheduled",
+                               "Scheduled Kickoff": "2026-09-20T17:00Z", "Model Margin": 2,
+                               "Projected Total": 43, "Challenger Model Margin": -3}])
+        result = attach_pregame_analysis(slate, games, stats, now="2026-09-20T12:00Z")
+        pd.testing.assert_frame_equal(slate, result[slate.columns])
+        p = json.loads(result.iloc[0]["Pregame Analysis"])["teams"]["IND"]["discipline"]
+        self.assertEqual((p["games"], p["last_games"], p["paired_games"]), (5, 4, 4))
+        self.assertEqual((p["penalties"], p["last_penalties"], p["per_100"]), (4.8, 6, 4.8))
+        self.assertEqual((p["yards"], p["last_yards"], p["net_yards"]), (40, 50, -12.5))
+
     def test_missing_yardage_not_zero(self):
         games, stats = self.fixture()
         stats = stats[stats.team != "IND"]

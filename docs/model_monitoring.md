@@ -110,6 +110,18 @@ The first report appears after the new workflow successfully executes.
 
 ## Review Cadence
 
+NFL and CFB Team Discipline uses prior completed games in saved pregame
+analysis (nflverse team stats and ESPN team box scores). These are not
+prediction inputs or actual penalties from the game being evaluated.
+Weekly `football_penalties.csv` includes season and last-five averages.
+Net is team minus prior opponents, using games with both sides available.
+Per 100 plays uses total team penalties divided by combined offensive and
+defensive scrimmage plays times 100. Missing data is not zero.
+Weekly margin records compare each projected team's pregame penalty yards
+per game with its upcoming opponent's average. Games missing either
+average are excluded from that comparison; locked history is not backfilled.
+
+
 Daily: inspect collection health, settlement changes, projection errors and
 notable disagreements. Weekly on Monday: review the completed week against
 rolling 30 days and season results. Monthly: consider promotion only with

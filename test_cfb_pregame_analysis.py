@@ -3,6 +3,7 @@ import ast
 import json
 from pathlib import Path
 import sqlite3
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -23,6 +24,23 @@ def game(game_id, kickoff, away="Alpha", home="Beta", completed=True, away_class
 
 
 class CfbPregameAnalysisTests(unittest.TestCase):
+    @patch("cfb_pregame_analysis.requests.get")
+    def test_box_penalties_and_zero(self, get):
+        from cfb_pregame_analysis import load_game_stats
+
+        def box(team, value):
+            fields = {"totalPenaltiesYards": value, "completionAttempts": "14/25", "rushingAttempts": "25"}
+            return {"team": {"id": team}, "statistics": [{"name": k, "displayValue": v} for k, v in fields.items()]}
+
+        get.return_value.json.return_value = {"boxscore": {"teams": [box("1", "4-50"), box("2", "0-0")]}}
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", CFB_STATS_CACHE=folder):
+            stats = load_game_stats("1")
+        games = pd.DataFrame([game("1", "2026-09-01T20:00Z"), game("2", "2026-09-03T20:00Z")])
+        result = build_analysis(games, {"1": stats}, 2026, "Alpha", "Beta", "2026-10-01T00:00Z")
+        p = result["teams"]["Alpha"]["discipline"]
+        self.assertEqual((p["games"], p["eligible"], p["per_100"], p["net_yards"]), (1, 2, 4, 50))
+        self.assertEqual(result["teams"]["Beta"]["discipline"]["yards"], 0)
+
     def test_postseason_context_uses_prior_finals_and_observed_stats(self):
         games = pd.DataFrame([
             dict(game("1", "2026-12-18T18:00Z", home="Gamma"), season_type="postseason",
@@ -64,7 +82,8 @@ class CfbPregameAnalysisTests(unittest.TestCase):
     def test_cfb_comparison_renders_compact_tables_and_last_five(self):
         from streamlit.testing.v1 import AppTest
         games = pd.DataFrame([game("1", "2026-09-01T20:00:00Z")])
-        analysis = build_analysis(games, {}, 2026, "Alpha", "Beta", "2026-10-03T19:00:00Z")
+        stats = {"1": {"1": {"penalties": 4, "penalty_yards": 50}}}
+        analysis = build_analysis(games, stats, 2026, "Alpha", "Beta", "2026-10-03T19:00:00Z")
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
         functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
         source = "import streamlit as st\nimport json\nimport pandas as pd\nfrom html import escape\nformat_snapshot_time = str\nget_row_value = lambda row, key, default: row.get(key, default)\n"
@@ -77,6 +96,8 @@ class CfbPregameAnalysisTests(unittest.TestCase):
         captions = "\n".join(item.value for item in rendered.caption)
         self.assertEqual(text.count("| Metric | Alpha | Beta |"), 2)
         self.assertIn("Net pass yards allowed/game", text)
+        self.assertIn("Team Discipline", text)
+        self.assertIn("Penalty yards/game | 50.0 | Unavailable", text)
         self.assertIn("Last 5 Game Results", text)
         self.assertIn("FBS average", captions)
         self.assertIn("Source: ESPN", captions)

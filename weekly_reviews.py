@@ -1,4 +1,6 @@
 """Deterministic weekly review notes from the same tables as the CSV exports."""
+import json
+
 import pandas as pd
 
 from model_info import MODEL_NAMES
@@ -32,7 +34,73 @@ def trend_key(row):
     return tuple(label(row[k]) for k in GROUP)
 
 
-def sport_review(sport, dates, windows, detail, health):
+GAME_KEYS = ["Sport", "Game ID", "Slate", "Baseline Version", "Market Version"]
+
+
+def football_penalties(primary):
+    """One row per team per locked game/release, not per signal or quote."""
+    columns = GAME_KEYS + ["Game", "Game Scope", "Team", "Opponent", "As Of", "Games", "Eligible",
+                           "Penalties/game", "Yards/game", "Net penalties/game", "Net yards/game",
+                           "Paired games", "Penalties/100 plays", "Pace games", "Last 5 games",
+                           "Last 5 penalties/game", "Last 5 yards/game", "Yards/game vs matchup"]
+    selected = primary.loc[primary["Sport"].isin(["NFL", "CFB"]) & primary["Model Track"].eq("Baseline")
+                           & primary["Market"].isin(["Side", "Full Game"])]
+    rows = []
+    for r in selected.drop_duplicates(GAME_KEYS, keep=False).to_dict("records"):
+        try:
+            raw = json.loads(r["Snapshot Context"]).get("pregame_analysis")
+            analysis = json.loads(raw) if isinstance(raw, str) else raw
+        except (ValueError, TypeError, AttributeError):
+            analysis = None
+        teams = analysis.get("teams") if isinstance(analysis, dict) else None
+        for side, other in (("Away", "Home"), ("Home", "Away")):
+            def profile(key):
+                team = teams.get(r[key]) if isinstance(teams, dict) else None
+                data = team.get("discipline") if isinstance(team, dict) else None
+                return data if isinstance(data, dict) else {}
+
+            own, opponent = profile(side), profile(other)
+            gap = None
+            if all(isinstance(p.get("yards"), (int, float)) for p in (own, opponent)):
+                gap = round(own["yards"] - opponent["yards"], 2)
+            rows.append({**r, "Team": r[side], "Opponent": r[other],
+                         "As Of": analysis.get("as_of") if isinstance(analysis, dict) else None,
+                         "Games": own.get("games"), "Eligible": own.get("eligible"),
+                         "Penalties/game": own.get("penalties"), "Yards/game": own.get("yards"),
+                         "Net penalties/game": own.get("net_penalties"), "Net yards/game": own.get("net_yards"),
+                         "Paired games": own.get("paired_games"), "Penalties/100 plays": own.get("per_100"),
+                         "Pace games": own.get("pace_games"), "Last 5 games": own.get("last_games"),
+                         "Last 5 penalties/game": own.get("last_penalties"), "Last 5 yards/game": own.get("last_yards"),
+                         "Yards/game vs matchup": gap})
+    return pd.DataFrame(rows, columns=columns)
+
+
+def discipline_review(games, penalties):
+    lines = ["### Team Discipline"]
+    covered = penalties.dropna(subset=["Yards/game vs matchup"])
+    lines.append(f"Pregame penalty data for both teams: {len(covered)//2} of {len(penalties)//2} games.")
+    if covered.empty:
+        return lines
+    lines.append("Margin targets by projected team's prior penalty yards/game relative to its opponent. "
+                 "Descriptive only; these are not penalties incurred in the projected game.")
+    picks = games.loc[games["Component"].eq("Game")]
+    if picks.empty:
+        return lines + ["No settled margin projections."]
+    paired = picks.merge(covered[GAME_KEYS + ["Team", "Yards/game vs matchup"]],
+                         left_on=GAME_KEYS + ["Projected Team"], right_on=GAME_KEYS + ["Team"])
+    for _, group in paired.groupby(GROUP, dropna=False):
+        gap = group["Yards/game vs matchup"]
+        stats = []
+        for name, mask in (("fewer", gap < 0), ("equal", gap == 0), ("more", gap > 0)):
+            subset = group.loc[mask]
+            if not subset.empty:
+                hits = int(subset["Target Result"].eq("Win").sum())
+                stats.append(f"{name}: {record(hits, len(subset)-hits)}, MAE {subset['Absolute Error'].mean():.2f}")
+        lines.append(f"- {cohort(group.iloc[0])}: " + "; ".join(stats))
+    return lines
+
+
+def sport_review(sport, dates, windows, detail, health, penalties):
     model = MODEL_NAMES[sport]
     performance, market, matched = windows["period"]
     rows = performance.loc[performance["Sport"].eq(sport)].to_dict("records")
@@ -84,6 +152,8 @@ def sport_review(sport, dates, windows, detail, health):
     if teams.empty:
         lines.append("No graded team projections.")
 
+    if sport in ("NFL", "CFB"):
+        lines.extend(discipline_review(games, penalties.loc[penalties["Sport"].eq(sport)]))
     lines.append("### Model vs Market")
     quotes = market.loc[market["Sport"].eq(sport)]
     decisions = []
@@ -135,7 +205,7 @@ def sport_review(sport, dates, windows, detail, health):
     return "\n\n".join(lines), f"- **{sport}:** {bluf} {benchmark} {' '.join(warnings)} {action}"
 
 
-def weekly_reviews(start, end, windows, detail, health):
+def weekly_reviews(start, end, windows, detail, health, penalties):
     dates = f"{start} through {end} (ET)"
     status = {r.get("Sport"): r for r in health}
     files = {}
@@ -143,7 +213,7 @@ def weekly_reviews(start, end, windows, detail, health):
                  "Each sport is evaluated separately. Highlights use the largest weekly game cohort "
                  "and largest matched sample. Lower MAE is better; lower targets can inflate hit rates."]
     for sport in SPORTS:
-        review, highlight = sport_review(sport, dates, windows, detail, status)
+        review, highlight = sport_review(sport, dates, windows, detail, status, penalties)
         files[f"review_{sport.lower()}.md"] = review
         executive.append(highlight)
     executive.append("Review these findings against the next completed week. Small samples are inconclusive. "

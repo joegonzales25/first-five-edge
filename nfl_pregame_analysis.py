@@ -10,6 +10,7 @@ import requests
 
 from nfl_agent import parse_schedule_kickoff
 import nfl_scope
+from football_discipline import discipline, game_penalties
 
 TEAM_STATS_URL = "https://github.com/nflverse/nflverse-data/releases/download/stats_team/stats_team_week_{season}.csv"
 ALIASES = {"LAR": "LA", "WSH": "WAS"}
@@ -119,6 +120,7 @@ def build_analysis(games, stats, season, away, home, cutoff, target=None):
                          "turnovers": gained - lost if None not in (lost, gained) else None}
             records.append({
                 **extra,
+                **game_penalties(own, opp, nfl=True),
                 "team": team, "opponent": opponent,
                 "venue": "Neutral" if game.get("location") == "Neutral" else "Home" if side == "home" else "Away",
                 "date": str(game["gameday"]), "kickoff": kickoff.isoformat(),
@@ -132,6 +134,7 @@ def build_analysis(games, stats, season, away, home, cutoff, target=None):
         rows = [r for r in records if r["team"] == team]
         recent = sorted(rows, key=lambda r: r["kickoff"], reverse=True)[:5]
         teams[team] = {**summarize(rows), "last_five": recent, "last_five_summary": summarize(recent)}
+        teams[team]["discipline"] = discipline(rows, recent)
         if playoff:
             teams[team]["playoff"] = playoff_context(
                 rows, records, field, home if team == away else away,

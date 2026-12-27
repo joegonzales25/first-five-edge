@@ -83,6 +83,23 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(comparisons[0]["Picked Team"], "H")
         self.assertEqual(comparisons[1]["Result"], "Cover")
 
+    def test_weekly_football_discipline_by_projected_team(self):
+        analysis = json.dumps({"teams": {"H": {"discipline": {"yards": 30}},
+                                         "A": {"discipline": {"yards": 50}}}})
+        rows = reports.model_rows("NFL", saved(pregame_analysis=analysis, challenger_status="Tracked",
+                                              challenger_model_version="2", challenger_model_margin=-2))
+        rows += reports.model_rows("CFB", saved(market="Full Game", pregame_analysis=analysis))
+        rows += reports.model_rows("CFB", saved(market="Scoring Environment", pregame_analysis=analysis))
+        rows += reports.model_rows("NFL", saved(game_id="other", pregame_analysis="bad"))
+        files = reports.build_bundle(rows, [], "2026-12-28", "Weekly", NOW)["files"]
+        data = pd.read_csv(io.StringIO(files["football_penalties.csv"]))
+        self.assertEqual(len(data), 6)
+        self.assertEqual(data["Yards/game vs matchup"].dropna().tolist(), [20, -20, 20, -20])
+        self.assertIn("1 of 2 games", files["review_nfl.md"])
+        self.assertIn("fewer: 0-1", files["review_cfb.md"])
+        self.assertIn("more: 0-1", files["review_nfl.md"])
+        self.assertNotIn("Team Discipline", files["review_nba.md"])
+
     def test_mlb_uses_outcome_not_score_string(self):
         rows = reports.model_rows("MLB", saved(market="Full Game", pick="H", result="Final: A 19, H 21", outcome="Hit"))
         self.assertEqual(rows[0]["Result"], "Correct")
