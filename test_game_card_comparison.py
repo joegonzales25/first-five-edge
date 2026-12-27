@@ -165,8 +165,7 @@ load_sport_market_history = lambda *args: []
         self.assertNotIn('class="badge ', app.get("html")[0].proto.body)
         self.assertIn("Projected Winner:", app.get("html")[0].proto.body)
         self.assertNotIn("Stored NFL key factors", app.get("html")[0].proto.body)
-        self.assertIn("Stored NFL key factors", app.expander[0].get("html")[0].proto.body)
-        self.assertIn("analysis-key-factors", app.expander[0].get("html")[0].proto.body)
+        self.assertFalse(app.expander[0].get("html"))
 
 
 if __name__ == "__main__":

@@ -233,6 +233,45 @@ class MarketForwardTests(unittest.TestCase):
                         pd.DataFrame([row]), "2026-11-14", "market", "baseline")
                 self.assertTrue(any(r["sport"] == sport for r in self.records()))
 
+    def test_analysis_filters_saved_markets_by_track(self):
+        from streamlit.testing.v1 import AppTest
+        tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))
+        functions = {"render_sport_market_comparison", "render_cfb_market_comparison"}
+        source = """import streamlit as st
+import pandas as pd
+import json
+from cfb_market import decode_context, comparison_rows
+from model_info import MODEL_NAMES
+MODEL_BASELINES = {"NBA": "1"}
+format_snapshot_time = str
+"""
+        source += "\n".join(ast.unparse(n) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in functions)
+        row = {**self.row, "Game ID": "1", "Model Margin": 2, "Projected Total": 49}
+        row["Stored Markets"] = [
+            {"game_id": "1", "track": track, "track_version": version, "market_context": json.dumps(
+                {**context(), "model_margin": margin, "projected_total": total, "component": component})}
+            for track, version, margin, total, component in (
+                ("Baseline", "base", 2, 49, "spread"),
+                ("Challenger", "spread-test", -4, None, "spread"),
+                ("Challenger", "total-test", None, 55, "total"))]
+        source += f"\nrow = {row!r}\n"
+        source += """
+for track in ("Baseline", "Challenger"):
+    with st.expander(track):
+        render_sport_market_comparison(row, "NBA", track)
+"""
+        app = AppTest.from_string(source).run()
+        self.assertFalse(app.exception)
+        baseline, challenger = ["\n".join(x.value for x in e.markdown) for e in app.expander]
+        self.assertIn("PG1 vs Market", baseline)
+        self.assertNotIn("Challenger", baseline)
+        self.assertNotIn("PG1 vs Market", challenger)
+        self.assertIn("Challenger Spread vs Market", challenger)
+        self.assertIn("Challenger Total vs Market", challenger)
+        captions = "\n".join(x.value for x in app.expander[1].caption)
+        self.assertIn("Disagrees with PG1", captions)
+        self.assertIn("Total difference vs PG1: +6.00", captions)
+
     def test_nfl_panels_label_tracks_and_reuse_metric_value_tables(self):
         from streamlit.testing.v1 import AppTest
         tree = ast.parse(Path("app.py").read_text(encoding="utf-8"))

@@ -31,7 +31,7 @@ ROW = {
 
 def render(row, historical=False):
     tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
-    names = {"render_nfl_analysis", "render_nfl_analysis_sections"}
+    names = {"render_nfl_analysis", "render_nfl_analysis_sections", "render_qb1_details"}
     functions = "\n\n".join(
         ast.unparse(node) for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name in names
@@ -39,10 +39,12 @@ def render(row, historical=False):
     source = '''
 import streamlit as st
 import pandas as pd
+from model_info import MODEL_NAMES
+render_nfl_key_factor_panel = lambda *args: "<div>QB1 factors</div>"
 split_game_name = lambda game: game.split(" @ ")
 format_snapshot_time = str
-def render_sport_market_comparison(row, sport):
-    st.markdown("### Model vs Market")
+def render_sport_market_comparison(row, sport, track):
+    st.markdown("### Model vs Market" if track == "Baseline" else "### Challenger vs Market")
 def render_nfl_pregame_comparison(row):
     st.markdown("### Pregame Team Comparison")
     st.markdown("### Last 5 Game Results")
@@ -69,7 +71,7 @@ class NFLAnalysisLayoutTests(unittest.TestCase):
         app = render(ROW)
         self.assertFalse(app.exception)
         self.assertEqual([e.label for e in app.expander], [
-            "Analysis: BUF @ NYJ", "Team & Matchup", "Model & Market",
+            "Analysis: BUF @ NYJ", "Team & Matchup", "QB1", "Challenger",
         ])
         self.assertTrue(all(not e.proto.expanded for e in app.expander))
         team, model = app.expander[1], app.expander[2]
@@ -78,10 +80,14 @@ class NFLAnalysisLayoutTests(unittest.TestCase):
             self.assertIn(heading, markdown(team))
             self.assertNotIn(heading, markdown(model))
         for heading in ("Model vs Market", "Schedule & Readiness", "Feature Snapshot",
-                        "Edge Breakdown", "First Half Watch", "Challenger Track",
+                        "Edge Breakdown", "First Half Watch",
                         "Baseline Model Detail"):
             self.assertIn(heading, markdown(model))
             self.assertNotIn(heading, markdown(team))
+        self.assertNotIn("Challenger", markdown(model))
+        self.assertIn("QB1 factors", model.get("html")[0].proto.body)
+        self.assertIn("Challenger Track", markdown(app.expander[3]))
+        self.assertIn("Challenger vs Market", markdown(app.expander[3]))
 
     def test_historical_card_keeps_result_review_and_model_detail(self):
         app = render(ROW, historical=True)

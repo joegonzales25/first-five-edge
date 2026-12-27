@@ -17,9 +17,11 @@ ROW = {
 
 def render(row):
     tree = ast.parse(Path("app.py").read_text(encoding="utf-8-sig"))
-    names = {"render_cfb_analysis", "render_nba_analysis", "render_wnba_card", "cfb_availability_notice", "render_last_five_results", "render_card_signal_badges"}
+    names = {"render_cfb_analysis", "render_nba_analysis", "render_projection_analysis", "render_wnba_card",
+             "cfb_availability_notice", "render_last_five_results", "render_card_signal_badges"}
     source = '''
 import streamlit as st
+from model_info import MODEL_NAMES
 from html import escape
 from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
 render_game_card_comparison = lambda row, sport: render_comparison_table(row, sport)
@@ -36,8 +38,10 @@ market_discovery_labels = lambda row: []
 def render_cfb_market_comparison(row):
     st.markdown("### Model vs Market")
     st.caption("No pregame market quote captured.")
-def render_sport_market_comparison(row, sport):
-    if sport == "CFB":
+def render_sport_market_comparison(row, sport, track):
+    if track == "Challenger":
+        st.markdown("### Challenger Market")
+    elif sport == "CFB":
         render_cfb_market_comparison(row)
     else:
         st.markdown("### Other Sport Market")
@@ -54,7 +58,8 @@ def render_nfl_pregame_comparison(row):
 
 
 class CFBAnalysisLayoutTests(unittest.TestCase):
-    def test_card_key_factors_are_inside_analysis_above_subexpanders(self):
+    def test_card_key_factors_are_inside_named_model(self):
+        from model_info import MODEL_NAMES
         for sport in ("NBA", "CBB", "CFB", "WNBA"):
             with self.subTest(sport=sport):
                 app = render({**ROW, "Sport": sport})
@@ -65,20 +70,20 @@ class CFBAnalysisLayoutTests(unittest.TestCase):
                 self.assertIn('class="game-title"', html[0].proto.body)
                 self.assertIn("Stored kickoff", html[0].proto.body)
                 self.assertNotIn("Stored card key factors", html[0].proto.body)
-                inner = app.expander[0].get("html")
-                self.assertIn("Stored card key factors", inner[0].proto.body)
-                children = list(app.expander[0].children.values())
-                self.assertEqual(children[0].type, "html")
-                if sport in {"NBA", "CFB"}:
-                    self.assertEqual([child.type for child in children[:3]],
-                                     ["html", "expander", "expander"])
-                self.assertEqual(sum("Stored card key factors" in x.proto.body for x in html), 1)
+                self.assertEqual([e.label for e in app.expander[1:]],
+                                 ["Team & Matchup", MODEL_NAMES[sport], "Challenger"])
+                self.assertTrue(all(not e.proto.expanded for e in app.expander))
+                self.assertNotIn("Stored factor", html[0].proto.body)
+                model = "\n".join(x.value for x in app.expander[2].markdown)
+                self.assertIn("Stored factor", model)
+                self.assertNotIn("Challenger Market", model)
+                self.assertIn("Challenger Market", app.expander[3].markdown[0].value)
 
-    def test_cfb_card_has_two_collapsed_groups_inside_existing_analysis(self):
+    def test_cfb_card_has_three_collapsed_groups_inside_existing_analysis(self):
         app = render(ROW)
         self.assertFalse(app.exception)
         self.assertEqual([e.label for e in app.expander], [
-            "Analysis: Iowa @ Tennessee", "Team & Matchup", "Model & Market",
+            "Analysis: Iowa @ Tennessee", "Team & Matchup", "BCS1", "Challenger",
         ])
         self.assertTrue(all(not e.proto.expanded for e in app.expander))
         team = "\n".join(x.value for x in app.expander[1].markdown)
@@ -108,11 +113,11 @@ class CFBAnalysisLayoutTests(unittest.TestCase):
         self.assertIn("Full Game Edge Result | Correct", model)
         self.assertIn("Scoring Environment Result | Missed", model)
 
-    def test_other_sports_keep_shared_card_layout_without_subexpanders(self):
+    def test_wnba_keeps_model_detail(self):
         app = render({**ROW, "Sport": "WNBA"})
         self.assertFalse(app.exception)
-        self.assertEqual([e.label for e in app.expander], ["Analysis: Iowa @ Tennessee"])
-        text = "\n".join(x.value for x in app.markdown)
+        self.assertEqual(app.expander[2].label, "WNBA1")
+        text = "\n".join(x.value for x in app.expander[2].markdown)
         self.assertIn("Stored factor", text)
         self.assertIn("Model Detail", text)
 

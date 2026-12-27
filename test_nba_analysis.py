@@ -76,7 +76,7 @@ class NBAAnalysisTests(unittest.TestCase):
         app = render(row)
         self.assertFalse(app.exception)
         self.assertEqual([e.label for e in app.expander], [
-            "Analysis: Iowa @ Tennessee", "Team & Matchup", "Model & Market",
+            "Analysis: Iowa @ Tennessee", "Team & Matchup", "PG1", "Challenger",
         ])
         self.assertTrue(all(not e.proto.expanded for e in app.expander))
         team = "\n".join(x.value for x in app.expander[1].markdown)
@@ -103,7 +103,7 @@ class NBAAnalysisTests(unittest.TestCase):
         app = render({**ROW, "Sport": "NBA", "Status": "Final",
                       "Side Result": "Correct", "Scoring Result": "Missed"})
         self.assertFalse(app.exception)
-        self.assertEqual(len(app.expander), 3)
+        self.assertEqual(len(app.expander), 4)
         self.assertEqual(len(app.expander[1].caption), 2)
         self.assertIn("Unavailable", "\n".join(x.value for x in app.expander[1].markdown))
         model = "\n".join(x.value for x in app.expander[2].markdown)

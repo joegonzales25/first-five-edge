@@ -4244,15 +4244,6 @@ def nfl_factor_groups(row):
         else:
             scoring_factors.append("Scoring projection stays near the rolling league baseline")
 
-    challenger_factors = row.get("Challenger Factors", [])
-    if (
-        row.get("Challenger Status") == "Tracked"
-        and isinstance(challenger_factors, list)
-    ):
-        side_factors = [
-            f"Challenger: {factor}" for factor in challenger_factors[:2]
-        ] + side_factors
-
     early_factors = [
         f"First Half: {row.get('Early Edge', 'Not Available')}",
         f"Home margin: {row.get('First Half Margin', 'N/A')} points",
@@ -4455,7 +4446,6 @@ def render_nfl_analysis_sections(row, include_availability=True):
         rows = [
             ("Signal", section["signal"]),
             ("Detail", section["detail"]),
-            *section.get("metrics", []),
         ]
         table_rows = "\n".join(
             f"| {label} | {value} |" for label, value in rows
@@ -4635,7 +4625,6 @@ def render_nfl_card(row, historical=False):
     """)
 
     with st.expander(f"\U0001f50d Analysis: {row['Game']}"):
-        st.html(f'<div class="analysis-key-factors">{render_nfl_key_factor_panel(row, "first")}</div>')
         render_nfl_analysis(row, historical=historical)
 
 
@@ -4670,8 +4659,10 @@ def render_nfl_analysis(row, historical=False):
         elif historical:
             st.caption("No saved team comparison is available for this matchup.")
 
-    with st.expander("Model & Market", expanded=False):
-        render_sport_market_comparison(row, "NFL")
+    with st.expander(MODEL_NAMES["NFL"], expanded=False):
+        if not schedule_only:
+            st.html(f'<div class="analysis-key-factors">{render_nfl_key_factor_panel(row, "first")}</div>')
+        render_sport_market_comparison(row, "NFL", "Baseline")
         if historical:
             st.markdown("### Result Review")
             st.markdown(f"""
@@ -4699,38 +4690,27 @@ def render_nfl_analysis(row, historical=False):
                 "This matchup is loaded, but no model prediction snapshot "
                 "has been recorded."
             )
+        else:
+            render_qb1_details(row)
+
+    with st.expander("Challenger", expanded=False):
+        if schedule_only:
+            st.caption("Awaiting a pregame snapshot.")
             return
-
-        render_nfl_analysis_sections(row, include_availability=False)
-        st.markdown("### First Half Watch")
-        half_version = row.get("First Half Version")
-        half_margin = row.get("First Half Margin")
-        half_history = row.get("First Half History Games")
-        half_version_text = half_version if pd.notna(half_version) and half_version else "Not Available"
-        half_margin_text = f"{float(half_margin):+.2f}" if pd.notna(half_margin) else "Not Available"
-        half_history_text = f"{int(half_history)} games" if pd.notna(half_history) else "Not Available"
-        half_status = (
-            "No stored first-half prediction" if half_version_text == "Not Available"
-            else "Insufficient first-half history" if pd.isna(half_margin)
-            else row.get("Early Edge", "Pass")
-        )
-        st.markdown(f"""
-        | Metric | Value |
-        |---|---|
-        | Status | {half_status} |
-        | Model Version | {half_version_text} |
-        | Home Margin (points) | {half_margin_text} |
-        | Minimum Team History | {half_history_text} |
-        | Result | {row.get("First Half Result") or "No Signal"} |
-        """)
-
+        render_sport_market_comparison(row, "NFL", "Challenger")
+        for factor in row.get("Challenger Factors") or []:
+            st.markdown(f"- {factor}")
+        metrics = [metric for section in nfl_analysis_sections(row) for metric in section.get("metrics", [])]
+        if metrics:
+            st.markdown("| Feature | Differential |\n|---|---|\n" + "\n".join(
+                f"| {label} | {value} |" for label, value in metrics))
         st.markdown("### Challenger Track")
         st.markdown(f"""
         | Metric | Value |
         |---|---|
         | Status | {row.get("Challenger Status", "Awaiting features")} |
         | Feature Coverage | {row.get("Challenger Coverage", "0/5 core features")} |
-        | Model Version | {row.get("Challenger Model Version", "0.1.0-test")} |
+        | Model Version | {row.get("Challenger Model Version") or "Unavailable"} |
         | Signal | {row.get("Challenger Model Signal", "Not Tracked")} |
         | Side Edge | {row.get("Challenger Side Edge", "Not Tracked")} |
         | Confidence | {row.get("Challenger Confidence", "Pass")} |
@@ -4739,19 +4719,44 @@ def render_nfl_analysis(row, historical=False):
         | Legacy Total Diagnostic (not tracked) | {row.get("Challenger Projected Total", "N/A")} |
         """)
 
-        st.markdown("### Baseline Model Detail")
-        st.markdown(f"""
-        | Metric | Value |
-        |---|---|
-        | Side Edge | {row["Side Edge"]} |
-        | Scoring Environment | {row["Scoring Edge"]} |
-        | Early Edge | {row["Early Edge"]} |
-        | Edge Score | {row["Edge Score"]} |
-        | Confidence | {row["Confidence"]} |
-        | Model Margin | {row["Model Margin"]} |
-        | Projected Total | {row["Projected Total"]} |
-        | League Total Baseline | {row["League Total Baseline"]} |
-        """)
+
+def render_qb1_details(row):
+    render_nfl_analysis_sections(row, include_availability=False)
+    st.markdown("### First Half Watch")
+    half_version = row.get("First Half Version")
+    half_margin = row.get("First Half Margin")
+    half_history = row.get("First Half History Games")
+    half_version_text = half_version if pd.notna(half_version) and half_version else "Not Available"
+    half_margin_text = f"{float(half_margin):+.2f}" if pd.notna(half_margin) else "Not Available"
+    half_history_text = f"{int(half_history)} games" if pd.notna(half_history) else "Not Available"
+    half_status = (
+        "No stored first-half prediction" if half_version_text == "Not Available"
+        else "Insufficient first-half history" if pd.isna(half_margin)
+        else row.get("Early Edge", "Pass")
+    )
+    st.markdown(f"""
+    | Metric | Value |
+    |---|---|
+    | Status | {half_status} |
+    | Model Version | {half_version_text} |
+    | Home Margin (points) | {half_margin_text} |
+    | Minimum Team History | {half_history_text} |
+    | Result | {row.get("First Half Result") or "No Signal"} |
+    """)
+
+    st.markdown("### Baseline Model Detail")
+    st.markdown(f"""
+    | Metric | Value |
+    |---|---|
+    | Side Edge | {row["Side Edge"]} |
+    | Scoring Environment | {row["Scoring Edge"]} |
+    | Early Edge | {row["Early Edge"]} |
+    | Edge Score | {row["Edge Score"]} |
+    | Confidence | {row["Confidence"]} |
+    | Model Margin | {row["Model Margin"]} |
+    | Projected Total | {row["Projected Total"]} |
+    | League Total Baseline | {row["League Total Baseline"]} |
+    """)
 
 
 def wnba_key_factor_groups(row):
@@ -5036,28 +5041,11 @@ def render_cfb_analysis(row):
         else:
             st.caption("Player availability unverified.")
 
-    with st.expander("Model & Market", expanded=False):
-        render_sport_market_comparison(row, "CFB")
-        st.markdown("### Model Detail")
-        rows = [
-            ("Full Game Edge", row["Side Edge"]),
-            ("Full Game Edge Result", row.get("Side Result", row.get("Winner Result", "Pending"))),
-            ("Scoring Environment", row["Scoring Edge"]),
-            ("Scoring Environment Result", row.get("Scoring Result", "Pending")),
-            ("First Half", row["Early Edge"]),
-            ("Edge Score", row["Edge Score"]),
-            ("Confidence", row["Confidence"]),
-            ("Model Margin", row["Model Margin"]),
-            ("Projected Total", row["Projected Total"]),
-            ("League Total Baseline", row["League Total Baseline"]),
-        ]
-        st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
-            "| " + str(label).replace("|", "\\|") + " | "
-            + str(value).replace("|", "\\|") + " |" for label, value in rows
-        ))
+    render_projection_analysis(row, "CFB")
 
 
 def render_nba_analysis(row):
+    sport = row.get("Sport", "NBA")
     with st.expander("Team & Matchup", expanded=False):
         st.markdown("### Team History & Rest")
         st.markdown(
@@ -5072,23 +5060,28 @@ def render_nba_analysis(row):
                 st.caption(f"{row[side]}: no recent completed games available.")
         st.html(render_last_five_results(row))
 
-    with st.expander("Model & Market", expanded=False):
-        render_sport_market_comparison(row, "NBA")
+    render_projection_analysis(row, sport)
+
+
+def render_projection_analysis(row, sport):
+    with st.expander(MODEL_NAMES[sport], expanded=False):
+        render_sport_market_comparison(row, sport, "Baseline")
         discovery_labels = market_discovery_labels(row)
         if discovery_labels:
             st.markdown("### Discovery Signals")
             for label in discovery_labels:
                 st.markdown(f"- {label}")
         st.markdown("### Key Factors")
-        for factor in row["Key Factors List"]:
+        for factor in row.get("Key Factors List") or ["No stored key factors."]:
             st.markdown(f"- {factor}")
+        side = "Full Game Edge" if sport == "CFB" else "Side Edge"
         st.markdown("### Model Detail")
         rows = [
-            ("Side Edge", row["Side Edge"]),
-            ("Side Edge Result", row.get("Side Result", row.get("Winner Result", "Pending"))),
+            (side, row["Side Edge"]),
+            (f"{side} Result", row.get("Side Result", row.get("Winner Result", "Pending"))),
             ("Scoring Environment", row["Scoring Edge"]),
             ("Scoring Environment Result", row.get("Scoring Result", "Pending")),
-            ("First Half", row["Early Edge"]),
+            ("Early Edge" if sport == "WNBA" else "First Half", row["Early Edge"]),
             ("Edge Score", row["Edge Score"]),
             ("Confidence", row["Confidence"]),
             ("Model Margin", row["Model Margin"]),
@@ -5099,6 +5092,9 @@ def render_nba_analysis(row):
             "| " + str(label).replace("|", "\\|") + " | "
             + str(value).replace("|", "\\|") + " |" for label, value in rows
         ))
+
+    with st.expander("Challenger", expanded=False):
+        render_sport_market_comparison(row, sport, "Challenger")
 
 
 def render_wnba_card(row, historical=False):
@@ -5197,16 +5193,12 @@ def render_wnba_card(row, historical=False):
     """)
 
     with st.expander(f"Analysis: {title}"):
-        if sport in {"NBA", "CBB", "CFB", "WNBA"}:
-            st.html(render_wnba_key_factors(row))
         if sport == "CFB":
             render_cfb_analysis(row)
             return
-        if sport == "NBA":
+        if sport in {"NBA", "CBB", "WNBA"}:
             render_nba_analysis(row)
             return
-        if sport in {"CBB", "WNBA"}:
-            render_sport_market_comparison(row, sport)
         discovery_labels = market_discovery_labels(row)
         if discovery_labels:
             st.markdown("### Discovery Signals")
@@ -5215,29 +5207,6 @@ def render_wnba_card(row, historical=False):
         st.markdown("### Key Factors")
         for factor in row["Key Factors List"]:
             st.markdown(f"- {factor}")
-
-        if sport == "CBB":
-            st.markdown("### Challenger Track")
-            saved_challenger = row.get("Stored Challenger", {})
-            if saved_challenger.get("challenger_created_at"):
-                challenger_rows = [
-                    ("Status", saved_challenger.get("challenger_status")),
-                    ("Model Version", saved_challenger.get("challenger_model_version")),
-                    ("Side Edge", saved_challenger.get("challenger_side_edge")),
-                    ("Winner Confidence", saved_challenger.get("challenger_confidence")),
-                    ("Home Margin (points)", saved_challenger.get("challenger_model_margin")),
-                    ("Result", saved_challenger.get("challenger_side_result") or "Pending"),
-                ]
-                st.markdown("| Metric | Value |\n|---|---|\n" + "\n".join(
-                    f"| {label} | {str(value).replace('|', '/')} |" for label, value in challenger_rows))
-            else:
-                st.caption("Awaiting a stored pregame challenger prediction.")
-        if sport == "CBB":
-            st.markdown("### Last 5 Game Results")
-            for side in ("Away", "Home"):
-                if not row.get(f"{side} Last 5 Results"):
-                    st.caption(f"{row[side]}: no recent completed games available.")
-            st.html(render_last_five_results(row))
 
         st.markdown("### Model Detail")
         model_detail_rows = [
@@ -8490,9 +8459,17 @@ def render_nfl_maturity(row, matches):
                "| Lower team grade applies. D is tracking only.")
 
 
-def render_sport_market_comparison(row, sport):
-    if sport == "CFB":
+def render_sport_market_comparison(row, sport, track=None):
+    if track == "Baseline" and row.get("Snapshot Status") != "Schedule Only":
+        st.caption(f"{MODEL_NAMES[sport]} | Model version: {row.get('Model Version') or MODEL_BASELINES[sport]}")
+        margin = pd.to_numeric(row.get("Model Margin"), errors="coerce")
+        if pd.notna(margin):
+            winner = row.get("Home") if margin > 0 else row.get("Away")
+            st.markdown(f"**Projected winner:** {winner if margin else 'Even'}")
+    if sport == "CFB" and track != "Challenger":
         render_cfb_market_comparison(row)
+        if track == "Baseline":
+            return
     try:
         saved = row.get("Stored Markets")
         if saved is None:
@@ -8501,9 +8478,14 @@ def render_sport_market_comparison(row, sport):
         st.caption("Stored market comparisons temporarily unavailable.")
         return
     matches = [item for item in saved if str(item.get("game_id")) == str(row.get("Game ID"))]
-    if sport == "NFL":
+    if track:
+        matches = [item for item in matches if item.get("track", "Baseline") == track]
+    if track == "Challenger":
+        from challenger_analysis import render_challenger_summary
+        render_challenger_summary(row, sport, matches)
+    if sport == "NFL" and track != "Baseline":
         render_nfl_maturity(row, matches)
-    if not matches and sport != "CFB":
+    if not matches and sport != "CFB" and track != "Challenger":
         st.markdown("### Model vs Market")
         st.caption("No pregame market quote captured.")
     for item in sorted(matches, key=lambda item: item.get("track", "")):
@@ -8550,8 +8532,10 @@ def render_sport_market_comparison(row, sport):
                 display = f"{value:+.2f}" if value is not None else "N/A"
                 lines.append(f"| {label} | {display} |")
             st.markdown("\n".join(lines))
-        title = ("Challenger Spread vs Market" if sport == "CFB" and item.get("track") == "Challenger"
-                 else f"Model vs Market: {item['track']}")
+        if track:
+            title = "Challenger Spread vs Market" if track == "Challenger" else f"{MODEL_NAMES[sport]} vs Market"
+        else:
+            title = f"Model vs Market: {item['track']}"
         render_cfb_market_comparison({**row, "Market Context": item.get("market_context")}, heading=title)
 
 
