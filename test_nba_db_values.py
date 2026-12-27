@@ -52,6 +52,41 @@ class NbaDbValueTests(unittest.TestCase):
         values = history.prediction_values(row or PREDICTION, "2026-12-25", "market", "model", NOW)
         history.insert_prediction(self.connection, values)
 
+    def test_card_round_trip_scoped_to_date(self):
+        self.insert({**PREDICTION, "Key Factors List": ["Rest"], "Away Abbreviation": np.nan})
+        with patch.object(history, "connect", return_value=nullcontext(self.connection)):
+            self.assertFalse(history.load_nba_history("model", "market", slate_date="2026-12-24"))
+            rows = history.load_nba_history("model", "market", slate_date="2026-12-25")
+        card = history.nba_snapshot_cards(rows, [{"game_id": "other"}]).iloc[0]
+        self.assertEqual(card["Key Factors List"], ["Rest"])
+        self.assertEqual(card["Stored Markets"], [])
+        self.assertEqual(card["Projected Total"], 220.5)
+        self.assertIsNone(card["Away Abbreviation"])
+
+    def test_nba_page_uses_snapshot_without_sports_api(self):
+        from streamlit.testing.v1 import AppTest
+        import streamlit as st
+        from datetime import timedelta
+
+        self.insert()
+        rows = [dict(self.raw.execute("SELECT * FROM nba_model_history").fetchone())]
+        st.cache_data.clear()
+        self.addCleanup(st.cache_data.clear)
+        with patch.object(history, "load_nba_history", side_effect=[rows, []]) as read, \
+                patch("market_forward.load_market_snapshots", return_value=[]) as markets, \
+                patch("requests.sessions.Session.request", side_effect=AssertionError("Unexpected HTTP")) as network:
+            app = AppTest.from_file("app.py", default_timeout=15)
+            app.query_params["sport"] = "NBA"
+            app.run()
+            self.assertFalse(app.exception or app.error)
+            self.assertIn("1 of 1", [x.value for x in app.caption])
+            day = app.date_input[0].value
+            self.assertEqual(read.call_args.kwargs["slate_date"], day)
+            self.assertEqual(markets.call_args.kwargs["slate_date"], day)
+            app.date_input[0].set_value(day - timedelta(days=1)).run()
+            self.assertIn("0 of 0", [x.value for x in app.caption])
+            network.assert_not_called()
+
     def test_missing_and_nonfinite_numbers_become_database_null(self):
         for value in (None, pd.NA, pd.NaT, float("nan"), float("inf"), -float("inf"),
                       np.float32("nan"), np.float64("inf")):

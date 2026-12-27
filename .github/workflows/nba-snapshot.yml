@@ -33,7 +33,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Select daily cache key
+        run: echo "NBA_CACHE_DAY=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - name: Cache completed NBA scoreboards
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nba-scoreboards
+          key: nba-scoreboards-v1-${{ env.NBA_CACHE_DAY }}
+
       - name: Record NBA snapshot
+        env:
+          NBA_SCOREBOARD_CACHE: ${{ runner.temp }}/nba-scoreboards
         run: |
           if [ -n "$SNAPSHOT_SLATE_DATE" ]; then
             python snapshot_nba_slate.py --date "$SNAPSHOT_SLATE_DATE"

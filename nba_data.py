@@ -1,4 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+import json
+import os
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -14,41 +18,46 @@ def date_range_param(start_date: date, end_date: date) -> str:
 
 
 def fetch_nba_scoreboard(start_date: date, end_date: date, limit: int = 500) -> dict:
-    def fetch_dates(dates):
-        response = requests.get(
-            ESPN_NBA_SCOREBOARD_URL,
-            params={"dates": dates, "limit": limit},
-            timeout=20,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload.get("events"), list):
-            raise ValueError("ESPN NBA response is missing its events list")
-        return payload
+    cache = os.environ.get("NBA_SCOREBOARD_CACHE")
+    refresh_from = date.today() - timedelta(days=4)
 
+    def completed(items):
+        return isinstance(items, list) and items and all(
+            isinstance(e, dict) and e.get("id") and ((e.get("status") or {}).get("type") or {}).get("completed")
+            for e in items)
+
+    def fetch_day(day):
+        path = Path(cache) / f"{day}-{limit}.json" if cache and day < refresh_from else None
+        if path and path.is_file():
+            try:
+                cached = json.loads(path.read_text(encoding="utf-8"))
+                if completed(cached):
+                    return cached
+            except (ValueError, OSError):
+                pass
+        response = requests.get(ESPN_NBA_SCOREBOARD_URL,
+                                params={"dates": f"{day:%Y%m%d}", "limit": limit}, timeout=20)
+        response.raise_for_status()
+        items = response.json().get("events")
+        if not isinstance(items, list):
+            raise ValueError("ESPN NBA response is missing its events list")
+        if any(not event.get("id") for event in items):
+            raise ValueError("ESPN NBA event is missing its id")
+        if path and completed(items):
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(items), encoding="utf-8")
+            except OSError:
+                pass
+        return items
+
+    # ESPN rejects ranges. Merge in calendar order even when requests finish out of order.
+    days = [start_date + timedelta(days=i) for i in range((end_date - start_date).days + 1)]
     events = {}
-    cursor = start_date
-    while cursor <= end_date:
-        chunk_end = min(cursor + timedelta(days=7), end_date)
-        try:
-            payloads = [fetch_dates(
-                f"{cursor:%Y%m%d}" if cursor == chunk_end
-                else date_range_param(cursor, chunk_end)
-            )]
-        except requests.HTTPError as exc:
-            if cursor == chunk_end or exc.response is None or exc.response.status_code != 400:
-                raise
-            payloads = [fetch_dates(f"{cursor + timedelta(days=offset):%Y%m%d}")
-                        for offset in range((chunk_end - cursor).days + 1)]
-        for payload in payloads:
-            for event in payload["events"]:
-                if not event.get("id"):
-                    raise ValueError("ESPN NBA event is missing its id")
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for items in pool.map(fetch_day, days):
+            for event in items:
                 events[str(event["id"])] = event
-        if chunk_end == end_date:
-            break
-        # Overlap range boundaries; event IDs prevent double-counting games.
-        cursor = chunk_end
     return {"events": list(events.values())}
 
 

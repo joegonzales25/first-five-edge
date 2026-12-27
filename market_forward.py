@@ -108,13 +108,16 @@ def persist_market_row(connection, sport, row, stored, model_version, market_ver
             (row.get("Status"), number(row.get("Home Score")), number(row.get("Away Score")), not is_open, *key))
 
 
-def load_market_snapshots(sport, model_version, market_version):
+def load_market_snapshots(sport, model_version, market_version, slate_date=None):
     from challenger_totals import load_total_records, total_market_record
     module = importlib.import_module(MODULES[sport])
     connection = module.connect()
     try:
         try:
             conditions, params = ["sport=?"], [sport]
+            if slate_date is not None:
+                conditions.append("slate_date=?")
+                params.append(str(slate_date))
             for column, value in [("model_version", model_version), ("market_version", market_version)]:
                 if value is not None:
                     conditions.append(f"{column}=?")
@@ -128,7 +131,7 @@ def load_market_snapshots(sport, model_version, market_version):
             else:
                 raise
         keys = {(row.get("game_id"), row.get("model_version"), row.get("market_version"), row.get("track_version")) for row in saved}
-        predictions = load_total_records(connection, sport, model_version, market_version)
+        predictions = load_total_records(connection, sport, model_version, market_version, slate_date)
         from challenger_totals import box_side
         for row in predictions:
             side = box_side(row)

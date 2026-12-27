@@ -1,8 +1,10 @@
 import argparse
+from time import perf_counter
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from nba_agent import build_current_slate
+from nba_data import load_nba_current_season, nba_season_start
 from nba_model_history import record_nba_history
 from cfb_market import attach_market_context
 from market_forward import reconcile_sport_markets
@@ -48,8 +50,8 @@ def slate_date_for_args(date_value, timezone_name):
     return datetime.now(ZoneInfo(timezone_name)).date()
 
 
-def record_slate_date(slate_date, args):
-    slate, _ = build_current_slate(slate_date=slate_date, collect_boxes=True)
+def record_slate_date(slate_date, args, games=None):
+    slate, _ = build_current_slate(slate_date=slate_date, collect_boxes=True, games=games)
 
     if slate is None or slate.empty:
         reconcile_sport_markets("NBA")
@@ -79,8 +81,16 @@ def slate_dates_for_args(args):
 
 def main():
     args = parse_args()
-    for slate_date in slate_dates_for_args(args):
-        record_slate_date(slate_date, args)
+    dates = slate_dates_for_args(args)
+    seasons = {}
+    for slate_date in dates:
+        season = nba_season_start(slate_date)
+        if season not in seasons:
+            start = perf_counter()
+            last = max(d for d in dates if nba_season_start(d) == season)
+            seasons[season] = load_nba_current_season(today=last, days_ahead=1)
+            print(f"NBA season fetch: {len(seasons[season])} games in {perf_counter()-start:.2f}s")
+        record_slate_date(slate_date, args, games=seasons[season])
     return 0
 
 

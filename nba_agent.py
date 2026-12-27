@@ -135,14 +135,11 @@ def nba_game_history_entry(game, side):
     }
 
 
-def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, collect_boxes=False):
+def build_current_slate(season=None, today=None, days_ahead=14, slate_date=None, collect_boxes=False, games=None):
     config = NBA_CONFIG
     target_date = slate_date or today or pd.Timestamp.today().date()
-    games = load_nba_current_season(
-        season=season,
-        today=target_date,
-        days_ahead=days_ahead,
-    )
+    if games is None:
+        games = load_nba_current_season(season=season, today=target_date, days_ahead=days_ahead)
     if games.empty:
         return pd.DataFrame(), {"empty_reason": "no_games"}
 

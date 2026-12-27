@@ -1,3 +1,4 @@
+import json
 import os
 import math
 import numbers
@@ -145,6 +146,9 @@ def init_db(connection):
         connection.execute(
             "ALTER TABLE nba_model_history ADD COLUMN snapshot_status TEXT"
         )
+    if "card_context" not in columns:
+        connection.execute("ALTER TABLE nba_model_history ADD COLUMN card_context TEXT")
+    connection.execute("CREATE INDEX IF NOT EXISTS nba_slate ON nba_model_history(slate_date, model_version, market_version)")
     connection.commit()
 
 
@@ -218,7 +222,11 @@ def is_pregame_status(status):
 
 
 def prediction_values(row, slate_date, market_version, model_version, now):
+    context = {key: row.get(key) if isinstance(row.get(key), list) else db_value(row.get(key)) for key in (
+        "Away Abbreviation", "Home Abbreviation", "Away Last 5 Results", "Home Last 5 Results",
+        "Key Factors List", "Sort Date")}
     return {
+        "card_context": json.dumps(context, default=str, allow_nan=False),
         "game_id": str(row.get("Game ID") or row.get("game_id") or ""),
         "season": safe_int(row.get("Season")),
         "slate_date": str(slate_date),
@@ -381,6 +389,7 @@ def record_nba_history(
     with connect(db_path) as connection:
         init_db(connection)
         init_market_db(connection)
+        connection.execute("CREATE INDEX IF NOT EXISTS market_slate ON market_forward_snapshots(sport, slate_date, model_version, market_version)")
         for _, row in slate.iterrows():
             game_id = row.get("Game ID") or row.get("game_id")
             if not game_id:
@@ -426,16 +435,21 @@ def record_nba_history(
 
         reconcile_market_results(connection, "NBA", now)
         record_total_predictions(connection, "NBA", slate, slate_date, market_version, model_version, now)
+        connection.execute("CREATE INDEX IF NOT EXISTS total_slate ON challenger_total_predictions(sport, slate_date, model_version, market_version)")
         connection.commit()
 
     return counts
 
 
-def load_nba_history(model_version=None, market_version=None, db_path=DB_PATH):
+def load_nba_history(model_version=None, market_version=None, db_path=DB_PATH, slate_date=None):
     with connect(db_path) as connection:
-        init_db(connection)
+        if slate_date is None:
+            init_db(connection)
         where = []
         params = []
+        if slate_date is not None:
+            where.append("slate_date = ?")
+            params.append(str(slate_date))
         if model_version:
             where.append("model_version = ?")
             params.append(model_version)
@@ -444,18 +458,46 @@ def load_nba_history(model_version=None, market_version=None, db_path=DB_PATH):
             params.append(market_version)
 
         where_clause = f"WHERE {' AND '.join(where)}" if where else ""
-        rows = fetch_rows(
-            connection,
-            f"""
-            SELECT *
-            FROM nba_model_history
-            {where_clause}
-            ORDER BY slate_date DESC, game_time DESC, game
-            """,
-            params,
-        )
+        try:
+            rows = fetch_rows(
+                connection,
+                f"""SELECT * FROM nba_model_history {where_clause}
+                    ORDER BY slate_date DESC, game_time DESC, game""",
+                params,
+            )
+        except sqlite3.OperationalError as exc:
+            if slate_date is not None and "no such table" in str(exc).lower():
+                return []
+            raise
 
     return rows
+
+
+def nba_snapshot_cards(history, markets):
+    by_game = {}
+    for market in markets:
+        by_game.setdefault(str(market["game_id"]), []).append(market)
+    cards = []
+    for saved in history:
+        context = json.loads(saved.get("card_context") or "{}")
+        quotes = by_game.get(str(saved["game_id"]), [])
+        kickoff = context.get("Sort Date") or next(
+            (r["scheduled_kickoff"] for r in quotes if r.get("scheduled_kickoff")), None)
+        card = {key.replace("_", " ").title(): value for key, value in saved.items()}
+        card.update({
+            "Sport": "NBA", "Game ID": saved["game_id"], "Away": saved["away_team"], "Home": saved["home_team"],
+            "Sort Date": kickoff, "Stored Markets": quotes, "Early Edge": "First Half Pending",
+            "Winner Result": saved.get("side_result") or "Pending",
+            "Side Result": saved.get("side_result") or "Pending",
+            "Scoring Result": saved.get("scoring_result") or "Pending",
+            "Away Abbreviation": context.get("Away Abbreviation"),
+            "Home Abbreviation": context.get("Home Abbreviation"),
+            "Away Last 5 Results": context.get("Away Last 5 Results") or [],
+            "Home Last 5 Results": context.get("Home Last 5 Results") or [],
+            "Key Factors List": context.get("Key Factors List") or ["Key factors unavailable for this snapshot"],
+        })
+        cards.append(card)
+    return pd.DataFrame(cards)
 
 
 def accuracy(rows, field):

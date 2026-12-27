@@ -9,7 +9,6 @@ import json
 import re
 import sqlite3
 from zoneinfo import ZoneInfo
-from mlb_agent import get_today_games, team_abbreviation
 from game_card_comparison import render_comparison_table, SHOW_CARD_SIGNAL_BADGES
 from challenger_totals import totals_evaluation
 from model_info import MODEL_NAMES, model_info_markdown
@@ -36,7 +35,6 @@ from wnba_agent import (
 )
 from nba_agent import (
     build_current_season_lab as build_nba_current_season_lab,
-    build_current_slate as build_nba_current_slate,
     backtest_schedule as build_nba_historical_lab,
     historical_summary_tables as nba_historical_summary_tables,
 )
@@ -61,6 +59,7 @@ from wnba_model_history import (
     load_wnba_performance_summary,
 )
 from nba_model_history import (
+    nba_snapshot_cards,
     load_nba_history,
     load_nba_performance_tables,
     load_nba_performance_summary,
@@ -2982,19 +2981,9 @@ def safe_load_wnba_slate_history_rows(model_version, market_version, slate_date)
 
 def safe_load_nba_slate_history_rows(model_version, market_version, slate_date):
     try:
-        rows = load_nba_history(
-            model_version=model_version,
-            market_version=market_version,
-        )
+        return load_nba_history(model_version, market_version, slate_date=slate_date)
     except Exception:
         return []
-
-    target_date = str(slate_date)
-    return [
-        row
-        for row in rows
-        if str(row.get("slate_date", "")) == target_date
-    ]
 
 
 def safe_load_nhl_slate_history_rows(model_version, market_version, slate_date):
@@ -7730,25 +7719,21 @@ def render_nba_current():
     slate = pd.DataFrame()
     slate_error = None
     try:
-        slate, _ = load_nba_current(selected_date)
+        slate, nba_history_rows = load_nba_current(selected_date)
     except Exception as exc:
         slate_error = exc
-
-    nba_history_rows = safe_load_nba_slate_history_rows(
-        MODEL_BASELINES["NBA"],
-        MARKET_RELEASES["NBA"],
-        selected_date,
-    )
 
     render_nba_view_pills(selected_view)
     selected_tiers = render_secondary_filter_pills("NBA")
 
     if slate_error is not None:
-        st.error(f"Could not load NBA current slate: {slate_error}")
+        st.error("Stored NBA slate temporarily unavailable.")
         return
 
     if slate.empty:
-        st.info("No NBA games found for the selected slate date.")
+        st.caption("0 of 0")
+        st.caption(format_snapshot_caption(nba_history_rows))
+        st.info("No NBA snapshot stored for the selected date.")
         return
 
     base_filtered = filter_wnba_games(slate, selected_view)
@@ -8452,7 +8437,9 @@ def render_game_card_comparison(row, sport):
         contexts["Baseline"] = row.get("Market Context")
     if sport in {"NFL", "NBA", "CBB", "CFB", "WNBA"}:
         try:
-            saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
+            saved = row.get("Stored Markets")
+            if saved is None:
+                saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
             for item in saved:
                 if row.get("Game ID") is not None and str(item.get("game_id")) == str(row.get("Game ID")):
                     context = decode_context(item.get("market_context"))
@@ -8512,7 +8499,9 @@ def render_sport_market_comparison(row, sport):
     if sport == "CFB":
         render_cfb_market_comparison(row)
     try:
-        saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
+        saved = row.get("Stored Markets")
+        if saved is None:
+            saved = load_sport_market_history(sport, MODEL_BASELINES[sport], MARKET_RELEASES[sport])
     except Exception:
         st.caption("Stored market comparisons temporarily unavailable.")
         return
@@ -9957,13 +9946,18 @@ def load_wnba_current(selected_date):
     )
 
 
-@st.cache_data(ttl=900)
+@st.cache_data(ttl=120, max_entries=32)
 def load_nba_current(selected_date):
-    return build_nba_current_slate(
-        today=selected_date,
-        days_ahead=0,
-        slate_date=selected_date,
-    )
+    from time import perf_counter
+    start = perf_counter()
+    model, market = MODEL_BASELINES["NBA"], MARKET_RELEASES["NBA"]
+    history = load_nba_history(model, market, slate_date=selected_date)
+    read = perf_counter()
+    markets = load_market_snapshots("NBA", model, market, slate_date=selected_date) if history else []
+    cards = nba_snapshot_cards(history, markets)
+    print(f"NBA snapshot {selected_date}: {len(cards)} games, history={read-start:.3f}s, "
+          f"markets/cards={perf_counter()-read:.3f}s")
+    return cards, history
 
 
 @st.cache_data(ttl=900)
@@ -10064,6 +10058,9 @@ if active_sport != "MLB":
     st.title(f"{active_sport} Edge Detector")
     st.info(f"{active_sport} module is coming soon.")
     st.stop()
+
+# Importing the MLB agent fetches baseball stats. Keep it off other sports' startup paths.
+from mlb_agent import get_today_games, team_abbreviation
 
 render_market_title("MLB")
 
