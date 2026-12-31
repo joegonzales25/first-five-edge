@@ -176,7 +176,9 @@ class ReportTests(unittest.TestCase):
         final = record(**{"Game ID": "late", "Result": "Cover", "Hypothetical Units": 0.9})
         reports.annotate_settlements(self.connection, [final], NOW, True)
         self.assertEqual(final["Settlement Change"], "Newly settled")
+        before = self.connection.total_changes
         reports.annotate_settlements(self.connection, [final], NOW, True)
+        self.assertEqual(self.connection.total_changes, before)
         self.assertEqual(final["Settlement Observed At"], NOW)
         corrected = {**final, "Result": "Miss"}
         reports.annotate_settlements(self.connection, [corrected], "2026-12-29T14:00:00Z", True)
@@ -205,6 +207,20 @@ class ReportTests(unittest.TestCase):
             self.assertIn("combined.csv", archive.namelist())
             self.assertIn("review.md", archive.namelist())
             self.assertIn("nba.csv", archive.namelist())
+
+    def test_backups_precede_database_writes(self):
+        import generate_monitoring_reports as cli
+        handle = SimpleNamespace(execute=self.connection.execute, commit=self.connection.commit, close=lambda: None)
+        with tempfile.TemporaryDirectory() as folder, patch.object(sys, "argv", ["report", "--output", folder]), \
+                patch("model_history.connect", return_value=handle), \
+                patch.object(reports, "collect_all", return_value=([record()], [])), \
+                patch.object(reports, "_save_settlements", side_effect=ValueError("SQLITE_BUSY")):
+            with self.assertRaisesRegex(ValueError, "SQLITE_BUSY"):
+                cli.main()
+            backups = list(Path(folder).glob("*.zip"))
+            self.assertEqual(len(backups), 2)
+            self.assertTrue(all(zipfile.is_zipfile(path) for path in backups))
+            self.assertFalse(self.connection.in_transaction)
 
     def test_generation_is_idempotent_and_archives_both_reports(self):
         rows = [record()]

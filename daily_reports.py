@@ -337,6 +337,7 @@ def init_report_db(connection):
 
 
 def annotate_settlements(connection, records, now, update=False):
+    changes = []
     ledger = {r["record_id"]: r for r in read_table(connection, "monitoring_settlements")}
     initialized_sports = {json.loads(key)[0] for key in ledger}
     today = et_date(now)
@@ -352,11 +353,22 @@ def annotate_settlements(connection, records, now, update=False):
         row["Settlement Change"] = "Correction" if changed and previous and previous["result"] in SETTLED | {"Evaluated"} else "Newly settled" if changed else None
         if change_date == str(today) and not changed:
             row["Settlement Change"] = "Settlement observed"
-        if update:
-            connection.execute("""INSERT INTO monitoring_settlements(record_id,result,fingerprint,observed_at,change_date)
-                VALUES(?,?,?,?,?) ON CONFLICT(record_id) DO UPDATE SET result=excluded.result,
-                fingerprint=excluded.fingerprint, observed_at=excluded.observed_at, change_date=excluded.change_date""",
-                (key, row.get("Result"), fingerprint, observed, change_date))
+        if previous is None or previous["fingerprint"] != fingerprint:
+            changes.append((key, row.get("Result"), fingerprint, observed, change_date))
+    if update:
+        _save_settlements(connection, changes)
+    return changes
+
+
+def _save_settlements(connection, changes):
+    # Bound remote round trips while staying below SQLite's legacy parameter limit.
+    for start in range(0, len(changes), 100):
+        batch = changes[start:start + 100]
+        placeholders = ",".join(["(?,?,?,?,?)"] * len(batch))
+        connection.execute(f"""INSERT INTO monitoring_settlements(record_id,result,fingerprint,observed_at,change_date)
+            VALUES {placeholders} ON CONFLICT(record_id) DO UPDATE SET result=excluded.result,
+            fingerprint=excluded.fingerprint, observed_at=excluded.observed_at, change_date=excluded.change_date""",
+            tuple(value for row in batch for value in row))
 
 
 def summary(frame, extra=()):
@@ -537,14 +549,15 @@ def bundle_zip(bundle):
     return output.getvalue()
 
 
-def generate_reports(report_date=None):
+def generate_reports(report_date=None, *, on_bundle=None):
     from model_history import connect
     now = utc_now()
     report_date = report_date or et_date(now)
     records, health = collect_all()
     with closing(connect()) as connection:
         init_report_db(connection)
-        annotate_settlements(connection, records, now, update=True)
+        connection.commit()
+        changes = annotate_settlements(connection, records, now)
         runs = read_table(connection, "monitoring_snapshot_runs")
         for item in health:
             sport_runs = [r for r in runs if r["sport"] == item["Sport"]]
@@ -562,13 +575,22 @@ def generate_reports(report_date=None):
             quoted = {r["Game ID"] for r in records if r["Sport"] == item["Sport"] and r["Evaluation Basis"] == "Market comparison" and r["Slate"] == str(report_date - timedelta(days=1))}
             item["Yesterday Locked Games"] = len(eligible)
             item["Yesterday Games With Quotes"] = len(eligible & quoted)
-        bundles = []
-        for kind in ("Daily", "Weekly"):
-            bundle = build_bundle(records, health, report_date, kind, now)
+    # Finish slow computation and artifact writes before opening a Turso write transaction.
+    bundles = []
+    payloads = []
+    for kind in ("Daily", "Weekly"):
+        bundle = build_bundle(records, health, report_date, kind, now)
+        if on_bundle is not None:
+            on_bundle(bundle)
+        compressed = zlib.compress(json.dumps(bundle, allow_nan=False).encode("utf-8"))
+        payloads.append((str(report_date), kind, now, "zlib:" + base64.b64encode(compressed).decode("ascii")))
+        bundles.append(bundle)
+    with closing(connect()) as connection:
+        _save_settlements(connection, changes)
+        for payload in payloads:
             connection.execute("""INSERT INTO monitoring_reports(report_date,kind,generated_at,payload) VALUES(?,?,?,?)
                 ON CONFLICT(report_date,kind) DO UPDATE SET generated_at=excluded.generated_at,payload=excluded.payload""",
-                (str(report_date), kind, now, "zlib:" + base64.b64encode(zlib.compress(json.dumps(bundle, allow_nan=False).encode("utf-8"))).decode("ascii")))
-            bundles.append(bundle)
+                payload)
         connection.commit()
     return bundles
 
